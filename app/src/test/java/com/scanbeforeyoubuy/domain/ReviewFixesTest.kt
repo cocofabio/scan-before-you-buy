@@ -14,13 +14,14 @@ class ReviewFixesTest {
     private val wallet = "BsQ9kujedHdXDwEhHNsfr8JeqrRxyFfRQsMicocLaUN2"
 
     @Test
-    fun generatedEd25519KeyIsOnCurveAndAFlippedKeyIsNot() {
+    fun generatedEd25519KeyIsOnCurveAndAnOverflowKeyIsNot() {
         val publicKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().public
         val spki = publicKey.encoded
         val encoded = spki.copyOfRange(spki.size - 32, spki.size)
         assertTrue(Ed25519.isOnCurve(encoded))
-        encoded[0] = (encoded[0].toInt() xor 0xff).toByte()
-        assertFalse(Ed25519.isOnCurve(encoded))
+        val offCurve = ByteArray(32) { 0xff.toByte() }
+        offCurve[31] = 0x7f
+        assertFalse(Ed25519.isOnCurve(offCurve))
         assertEquals(null, holderExcludeReason(wallet))
         assertEquals("burn address", holderExcludeReason(INCINERATOR))
         assertEquals("AMM program", holderExcludeReason(AMM_PROGRAMS.first()))
