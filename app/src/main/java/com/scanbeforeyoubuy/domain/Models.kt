@@ -172,6 +172,7 @@ internal interface RpcApi {
     suspend fun largestAccounts(mint: String): String
     suspend fun multipleAccounts(addresses: List<String>): String
     suspend fun epochInfo(): String
+    suspend fun endpointKey(): String = ""
 }
 
 internal class RpcException(

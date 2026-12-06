@@ -76,9 +76,10 @@ internal class TokenScanner(
     }
 
     private suspend fun readHolders(mint: String): HolderRead {
+        val key = "${rpc.endpointKey()}|$mint"
         val now = nowMs()
-        holderCache[mint]?.let { (cached, at) ->
-            if (!cached.retryable && now - at < HOLDER_CACHE_MS) return cached
+        holderCache[key]?.let { (cached, at) ->
+            if (now - at < HOLDER_CACHE_MS) return cached
         }
         var last = emptyHolders(retryable = true)
         for (attempt in 0..HOLDER_RETRIES) {
@@ -86,7 +87,7 @@ internal class TokenScanner(
             last = fetchHoldersOnce(mint)
             if (!last.retryable) break
         }
-        if (!last.retryable) holderCache[mint] = last to nowMs()
+        if (last.cacheable) holderCache[key] = last to nowMs()
         return last
     }
 
@@ -100,6 +101,7 @@ internal class TokenScanner(
                     ownersResolved = false,
                     tooMany = false,
                     retryable = false,
+                    cacheable = true,
                 )
                 is ParseResult.Err -> holderFailure(parsed.message)
             }
@@ -175,6 +177,7 @@ private data class HolderRead(
     val ownersResolved: Boolean,
     val tooMany: Boolean = false,
     val retryable: Boolean = false,
+    val cacheable: Boolean = false,
 )
 
 private fun emptyHolders(retryable: Boolean) = HolderRead(

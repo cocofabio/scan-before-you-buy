@@ -34,6 +34,8 @@ internal class SolanaRpcClient(
 
     override suspend fun epochInfo(): String = rpc("getEpochInfo", "[]")
 
+    override suspend fun endpointKey(): String = endpoint().trim()
+
     private suspend fun rpc(method: String, params: String): String {
         try {
             return post(method, params)

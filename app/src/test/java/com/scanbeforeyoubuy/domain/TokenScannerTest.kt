@@ -194,6 +194,49 @@ class TokenScannerTest {
     }
 
     @Test
+    fun aFailedHolderLookupIsNotCached() = runBlocking {
+        var calls = 0
+        val scanner = TokenScanner(
+            rpc = countingHolders(
+                onLargest = {
+                    calls += 1
+                    throw RpcException("The RPC returned HTTP 503.")
+                },
+            ),
+            market = lookup { MarketLookup.NotListed },
+            sleep = {},
+        )
+        scanner.scan(usdc)
+        val afterFailure = calls
+        scanner.scan(usdc)
+        assertTrue(calls > afterFailure)
+    }
+
+    @Test
+    fun holderCacheIsScopedToTheRpcEndpoint() = runBlocking {
+        var calls = 0
+        var endpoint = "https://rpc.example/one"
+        val scanner = TokenScanner(
+            rpc = object : RpcApi by countingHolders(
+                onLargest = {
+                    calls += 1
+                    fixture("fixtures/holders_dispersed.json")
+                },
+            ) {
+                override suspend fun endpointKey(): String = endpoint
+            },
+            market = lookup { MarketLookup.NotListed },
+            sleep = {},
+        )
+        scanner.scan(usdc)
+        scanner.scan(usdc)
+        assertEquals(1, calls)
+        endpoint = "https://rpc.example/two"
+        scanner.scan(usdc)
+        assertEquals(2, calls)
+    }
+
+    @Test
     fun tooManyAccountsIsReportedAsInfoAndNotRetried() = runBlocking {
         var calls = 0
         val sleeps = mutableListOf<Long>()
