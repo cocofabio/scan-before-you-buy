@@ -1,0 +1,29 @@
+{
+  "id": "usd-coin",
+  "symbol": "usdc",
+  "name": "USDC",
+  "asset_platform_id": "solana",
+  "platforms": {
+    "ethereum": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "solana": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+  },
+  "detail_platforms": {
+    "solana": {"decimal_place": 6, "contract_address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"}
+  },
+  "genesis_date": "2018-09-26",
+  "links": {
+    "homepage": ["https://www.circle.com/en/usdc", ""],
+    "blockchain_site": ["http://insecure.example/token", "https://solscan.io/token/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"],
+    "twitter_screen_name": "circle"
+  },
+  "image": {"thumb": "https://assets.example/usdc.png", "small": "https://assets.example/usdc-small.png"},
+  "market_data": {
+    "current_price": {"usd": 0.9998},
+    "market_cap": {"usd": 42000000000},
+    "total_volume": {"usd": 8200000000}
+  },
+  "tickers": [
+    {"market": {"name": "Example"}, "trust_score": "green", "converted_volume": {"usd": 1000}},
+    {"market": {"name": "Other"}, "trust_score": "yellow"}
+  ]
+}

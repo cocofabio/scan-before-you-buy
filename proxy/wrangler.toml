@@ -1,0 +1,15 @@
+name = "scan-before-you-buy-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# The API key is not stored in this file.
+#   npx wrangler secret put COINGECKO_API_KEY
+#
+# Demo keys use the default base and header below.
+# A Pro key needs both of these changed together:
+#   COINGECKO_API_BASE = "https://pro-api.coingecko.com/api/v3"
+#   COINGECKO_KEY_HEADER = "x-cg-pro-api-key"
+
+[vars]
+COINGECKO_API_BASE = "https://api.coingecko.com/api/v3"
+COINGECKO_KEY_HEADER = "x-cg-demo-api-key"

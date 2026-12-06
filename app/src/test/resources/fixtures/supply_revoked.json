@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {"slot": 42},
+    "value": {
+      "amount": "1000000000000",
+      "decimals": 6,
+      "uiAmount": 1000000,
+      "uiAmountString": "1000000"
+    }
+  },
+  "id": 1
+}
