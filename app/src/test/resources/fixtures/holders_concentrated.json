@@ -1,0 +1,11 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {"slot": 42},
+    "value": [
+      {"address": "Whale11111111111111111111111111111111111111", "amount": "800000000000", "decimals": 6, "uiAmountString": "800000"},
+      {"address": "Dust111111111111111111111111111111111111111", "amount": "1", "decimals": 6, "uiAmountString": "0.000001"}
+    ]
+  },
+  "id": 1
+}

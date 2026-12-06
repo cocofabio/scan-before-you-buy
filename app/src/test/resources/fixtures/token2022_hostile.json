@@ -1,0 +1,59 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {"slot": 77},
+    "value": {
+      "data": {
+        "parsed": {
+          "info": {
+            "decimals": 9,
+            "extensions": [
+              {
+                "extension": "transferFeeConfig",
+                "state": {
+                  "newerTransferFee": {"epoch": 700, "maximumFee": 1000000000, "transferFeeBasisPoints": 1500},
+                  "olderTransferFee": {"epoch": 600, "maximumFee": 1000000000, "transferFeeBasisPoints": 100},
+                  "transferFeeConfigAuthority": "FeeAuth111111111111111111111111111111111111",
+                  "withdrawWithheldAuthority": "FeeAuth111111111111111111111111111111111111",
+                  "withheldAmount": 0
+                }
+              },
+              {
+                "extension": "permanentDelegate",
+                "state": {"delegate": "Delegate11111111111111111111111111111111111"}
+              },
+              {
+                "extension": "transferHook",
+                "state": {
+                  "authority": "HookAuth11111111111111111111111111111111111",
+                  "programId": "HookProg111111111111111111111111111111111111"
+                }
+              },
+              {
+                "extension": "defaultAccountState",
+                "state": {"accountState": "frozen"}
+              },
+              {
+                "extension": "metadataPointer",
+                "state": {"authority": "Meta11111111111111111111111111111111111111", "metadataAddress": "Meta11111111111111111111111111111111111111"}
+              }
+            ],
+            "freezeAuthority": "Freeze1111111111111111111111111111111111111",
+            "isInitialized": true,
+            "mintAuthority": "Minter111111111111111111111111111111111111",
+            "supply": "1000000000"
+          },
+          "type": "mint"
+        },
+        "program": "spl-token-2022",
+        "space": 500
+      },
+      "executable": false,
+      "lamports": 2000000,
+      "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      "rentEpoch": 0,
+      "space": 500
+    }
+  },
+  "id": 1
+}

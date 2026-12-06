@@ -1,0 +1,15 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {"slot": 9},
+    "value": {
+      "data": ["", "base64"],
+      "executable": false,
+      "lamports": 1000000,
+      "owner": "11111111111111111111111111111111",
+      "rentEpoch": 0,
+      "space": 0
+    }
+  },
+  "id": 1
+}

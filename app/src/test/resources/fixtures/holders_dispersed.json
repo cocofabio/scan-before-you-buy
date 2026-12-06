@@ -1,0 +1,20 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {"slot": 42},
+    "value": [
+      {"address": "Holder1111111111111111111111111111111111111", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "Holder2222222222222222222222222222222222222", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "Holder3333333333333333333333333333333333333", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "Holder4444444444444444444444444444444444444", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "Holder5555555555555555555555555555555555555", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "Holder6666666666666666666666666666666666666", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "Holder7777777777777777777777777777777777777", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "Holder8888888888888888888888888888888888888", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "Holder9999999999999999999999999999999999999", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "HolderAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "amount": "30000000000", "decimals": 6, "uiAmountString": "30000"},
+      {"address": "HolderBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", "amount": "1000", "decimals": 6, "uiAmountString": "0.001"}
+    ]
+  },
+  "id": 1
+}

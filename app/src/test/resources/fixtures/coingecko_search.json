@@ -1,0 +1,21 @@
+{
+  "coins": [
+    {
+      "id": "usd-coin",
+      "name": "USDC",
+      "api_symbol": "usd-coin",
+      "symbol": "usdc",
+      "market_cap_rank": 7,
+      "thumb": "https://assets.example/usdc.png",
+      "large": "https://assets.example/usdc-large.png"
+    },
+    {
+      "id": "NOT A VALID ID",
+      "name": "Skipped",
+      "symbol": "nope",
+      "market_cap_rank": null
+    }
+  ],
+  "exchanges": [],
+  "categories": []
+}
