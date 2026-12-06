@@ -41,15 +41,13 @@ internal class SolanaRpcClient(
             .header("User-Agent", USER_AGENT)
             .post(payload.toRequestBody(JSON))
             .build()
-        return http.newCall(request).await().use { response ->
-            val body = response.body?.string().orEmpty()
-            when (response.code) {
+        val response = http.newCall(request).awaitBody()
+        return when (response.code) {
                 429 -> throw RpcException(
                     "The RPC endpoint rate-limited this request. Set another endpoint in Settings.",
                 )
-                in 200..299 -> body
-                else -> throw RpcException("The RPC returned HTTP ${response.code}.")
-            }
+            in 200..299 -> response.body
+            else -> throw RpcException("The RPC returned HTTP ${response.code}.")
         }
     }
 

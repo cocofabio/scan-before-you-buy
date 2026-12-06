@@ -131,6 +131,12 @@ internal sealed class ParseResult<out T> {
     data class Err(val message: String) : ParseResult<Nothing>()
 }
 
+internal sealed class MintAccountRead {
+    data class Mint(val facts: MintFacts) : MintAccountRead()
+    data class NotAMint(val reason: String) : MintAccountRead()
+    data class Unreadable(val reason: String) : MintAccountRead()
+}
+
 internal sealed class ScanOutcome {
     data class Report(val report: RiskReport) : ScanOutcome()
     data class Invalid(val message: String) : ScanOutcome()

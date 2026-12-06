@@ -27,6 +27,11 @@ internal data class ScanEntity(
     val reportJson: String,
 )
 
+internal data class SavedScan(
+    val report: RiskReport,
+    val walletAddress: String?,
+)
+
 internal data class ScanSummary(
     val id: Long,
     val mint: String,
@@ -88,9 +93,11 @@ internal class HistoryRepository(private val dao: ScanDao) {
         return id
     }
 
-    suspend fun get(id: Long): RiskReport? {
+    suspend fun get(id: Long): SavedScan? {
         val row = dao.get(id) ?: return null
-        return runCatching { LenientJson.decodeFromString<RiskReport>(row.reportJson) }.getOrNull()
+        val report = runCatching { LenientJson.decodeFromString<RiskReport>(row.reportJson) }.getOrNull()
+            ?: return null
+        return SavedScan(report = report, walletAddress = row.walletAddress)
     }
 
     suspend fun clear() {

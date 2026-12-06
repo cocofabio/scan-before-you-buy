@@ -23,9 +23,10 @@ internal class TokenScanner(
             return ScanOutcome.Failed(safeMessage(error, "Could not reach the Solana RPC."))
         }
         when (val parsed = parseMintAccount(accountBody)) {
-            is ParseResult.Err -> return ScanOutcome.Report(blockedReport(mint, parsed.message, nowEpochMs))
-            is ParseResult.Ok -> {
-                val facts = parsed.value
+            is MintAccountRead.Unreadable -> return ScanOutcome.Failed(parsed.reason)
+            is MintAccountRead.NotAMint -> return ScanOutcome.Report(blockedReport(mint, parsed.reason, nowEpochMs))
+            is MintAccountRead.Mint -> {
+                val facts = parsed.facts
                 return coroutineScope {
                     val supplyDeferred = async { readSupply(mint) }
                     val holdersDeferred = async { readHolders(mint) }

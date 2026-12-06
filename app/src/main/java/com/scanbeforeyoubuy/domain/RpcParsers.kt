@@ -5,45 +5,50 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import java.math.BigInteger
 
-internal fun parseMintAccount(body: String): ParseResult<MintFacts> {
+internal fun parseMintAccount(body: String): MintAccountRead {
     val value = when (val parsed = rpcValue(body)) {
-        is ParseResult.Err -> return parsed
+        is ParseResult.Err -> return MintAccountRead.Unreadable(parsed.message)
         is ParseResult.Ok -> parsed.value
     }
     if (value is JsonNull) {
-        return ParseResult.Err(
+        return MintAccountRead.NotAMint(
             "No account exists at this address. Check the mint, and check that Settings points at the right cluster.",
         )
     }
-    val account = value as? JsonObject ?: return ParseResult.Err("Account data was not an object.")
+    val account = value as? JsonObject
+        ?: return MintAccountRead.Unreadable("Account data was not an object.")
     val owner = account.str("owner")
     val program = when (owner) {
         LEGACY_TOKEN_PROGRAM -> TokenProgram.Legacy
         TOKEN_2022_PROGRAM -> TokenProgram.Token2022
-        else -> return ParseResult.Err(
+        else -> return MintAccountRead.NotAMint(
             "This account is not an SPL token mint. Its owner is ${owner ?: "unknown"}.",
         )
     }
     val data = account.obj("data")
-        ?: return ParseResult.Err("The RPC did not return parsed account data.")
-    val parsed = data.obj("parsed")
-        ?: return ParseResult.Err("The RPC did not return parsed mint data. The endpoint must support jsonParsed.")
-    if (parsed.str("type") != "mint") {
-        return ParseResult.Err("This is a token account, not a mint. Paste the mint address.")
+        ?: return MintAccountRead.Unreadable("The RPC did not return parsed account data.")
+    val parsedAccount = data.obj("parsed")
+        ?: return MintAccountRead.Unreadable(
+            "The RPC did not return parsed mint data. The endpoint must support jsonParsed.",
+        )
+    if (parsedAccount.str("type") != "mint") {
+        return MintAccountRead.NotAMint("This is a token account, not a mint. Paste the mint address.")
     }
-    val info = parsed.obj("info") ?: return ParseResult.Err("Mint data was missing.")
+    val info = parsedAccount.obj("info")
+        ?: return MintAccountRead.Unreadable("Mint data was missing.")
     if (info.bool("isInitialized") == false) {
-        return ParseResult.Err("This mint account exists but is not initialized.")
+        return MintAccountRead.NotAMint("This mint account exists but is not initialized.")
     }
-    val decimals = info.int("decimals") ?: return ParseResult.Err("Mint decimals were missing.")
+    val decimals = info.int("decimals")
+        ?: return MintAccountRead.Unreadable("Mint decimals were missing.")
     val supplyRaw = info.str("supply")?.toBigIntegerOrNull()
-        ?: return ParseResult.Err("Mint supply was missing.")
+        ?: return MintAccountRead.Unreadable("Mint supply was missing.")
     val extensions = if (program == TokenProgram.Token2022) {
         parseExtensions(info.array("extensions"))
     } else {
         emptyList()
     }
-    return ParseResult.Ok(
+    return MintAccountRead.Mint(
         MintFacts(
             program = program,
             decimals = decimals,

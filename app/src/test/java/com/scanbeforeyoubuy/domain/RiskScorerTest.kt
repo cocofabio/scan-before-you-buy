@@ -54,7 +54,7 @@ class RiskScorerTest {
 
     @Test
     fun highTransferFeePermanentDelegateHookAndFrozenAreRed() {
-        val mint = (parseMintAccount(fixture("fixtures/token2022_hostile.json")) as ParseResult.Ok).value
+        val mint = (parseMintAccount(fixture("fixtures/token2022_hostile.json")) as MintAccountRead.Mint).facts
         val chain = ChainSnapshot(
             mint = mint,
             supply = SupplyFacts(BigInteger("1000000000"), 9, "1"),
@@ -183,7 +183,7 @@ class RiskScorerTest {
         score(mint, chain, market, today, now)
 
     private fun revokedChain(): ChainSnapshot {
-        val mint = (parseMintAccount(fixture("fixtures/mint_revoked.json")) as ParseResult.Ok).value
+        val mint = (parseMintAccount(fixture("fixtures/mint_revoked.json")) as MintAccountRead.Mint).facts
         val supply = (parseTokenSupply(fixture("fixtures/supply_revoked.json")) as ParseResult.Ok).value
         val holders = (parseLargestAccounts(fixture("fixtures/holders_dispersed.json")) as ParseResult.Ok).value
         return ChainSnapshot(mint, supply, holders, holdersUnavailable = false)
@@ -194,7 +194,7 @@ class RiskScorerTest {
         return MarketLookup.Listed(coin)
     }
 
-    private fun revokedMint() = (parseMintAccount(fixture("fixtures/mint_revoked.json")) as ParseResult.Ok).value
+    private fun revokedMint() = (parseMintAccount(fixture("fixtures/mint_revoked.json")) as MintAccountRead.Mint).facts
 
     private fun feeChain(basisPoints: Int, authority: String?): ChainSnapshot {
         return token2022(

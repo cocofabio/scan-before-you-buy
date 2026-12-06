@@ -11,7 +11,7 @@ class ParserTest {
     @Test
     fun parsesRecordedUsdcMint() {
         val parsed = parseMintAccount(fixture("fixtures/usdc_account_info.json"))
-        val mint = (parsed as ParseResult.Ok).value
+        val mint = (parsed as MintAccountRead.Mint).facts
         assertEquals(TokenProgram.Legacy, mint.program)
         assertEquals(6, mint.decimals)
         assertEquals(BigInteger("8125034590493596"), mint.supplyRaw)
@@ -30,21 +30,21 @@ class ParserTest {
 
     @Test
     fun missingAccountAndWrongOwnerAreErrors() {
-        val missing = parseMintAccount(fixture("fixtures/mint_missing.json")) as ParseResult.Err
-        assertTrue(missing.message.contains("No account"))
-        val system = parseMintAccount(fixture("fixtures/mint_not_token.json")) as ParseResult.Err
-        assertTrue(system.message.contains("not an SPL token mint"))
+        val missing = parseMintAccount(fixture("fixtures/mint_missing.json")) as MintAccountRead.NotAMint
+        assertTrue(missing.reason.contains("No account"))
+        val system = parseMintAccount(fixture("fixtures/mint_not_token.json")) as MintAccountRead.NotAMint
+        assertTrue(system.reason.contains("not an SPL token mint"))
     }
 
     @Test
     fun rpcErrorIsNotTreatedAsAMint() {
-        val error = parseMintAccount(fixture("fixtures/rpc_error.json")) as ParseResult.Err
-        assertEquals("Invalid param: could not find account", error.message)
+        val error = parseMintAccount(fixture("fixtures/rpc_error.json")) as MintAccountRead.Unreadable
+        assertEquals("Invalid param: could not find account", error.reason)
     }
 
     @Test
     fun parsesToken2022ExtensionsFromRecordedShape() {
-        val mint = (parseMintAccount(fixture("fixtures/token2022_hostile.json")) as ParseResult.Ok).value
+        val mint = (parseMintAccount(fixture("fixtures/token2022_hostile.json")) as MintAccountRead.Mint).facts
         assertEquals(TokenProgram.Token2022, mint.program)
         val fee = mint.extensions.filterIsInstance<TokenExtension.TransferFee>().single()
         assertEquals(1500, fee.newerBasisPoints)
@@ -68,7 +68,7 @@ class ParserTest {
 
     @Test
     fun revokedAuthoritiesAreNull() {
-        val mint = (parseMintAccount(fixture("fixtures/mint_revoked.json")) as ParseResult.Ok).value
+        val mint = (parseMintAccount(fixture("fixtures/mint_revoked.json")) as MintAccountRead.Mint).facts
         assertNull(mint.mintAuthority)
         assertNull(mint.freezeAuthority)
     }

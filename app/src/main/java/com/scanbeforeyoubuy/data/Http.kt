@@ -12,23 +12,35 @@ internal class RpcException(message: String) : Exception(message)
 
 internal class MarketException(message: String) : Exception(message)
 
-internal suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-            if (continuation.isCancelled) return
-            continuation.resumeWithException(e)
-        }
+internal data class CompletedCall(val code: Int, val body: String)
 
-        override fun onResponse(call: Call, response: Response) {
-            if (continuation.isCancelled) {
-                response.close()
-                return
+internal suspend fun Call.awaitBody(maxChars: Int = Int.MAX_VALUE): CompletedCall =
+    suspendCancellableCoroutine { continuation ->
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isCancelled) return
+                continuation.resumeWithException(e)
             }
-            continuation.resume(response)
-        }
-    })
-    continuation.invokeOnCancellation { cancel() }
-}
+
+            override fun onResponse(call: Call, response: Response) {
+                val completed = try {
+                    response.use { open ->
+                        val text = open.body?.string().orEmpty()
+                        CompletedCall(
+                            code = open.code,
+                            body = if (text.length <= maxChars) text else text.take(maxChars),
+                        )
+                    }
+                } catch (error: Exception) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                    return
+                }
+                if (continuation.isCancelled) return
+                continuation.resume(completed)
+            }
+        })
+        continuation.invokeOnCancellation { cancel() }
+    }
 
 internal fun jsonString(value: String): String = buildString {
     append('"')

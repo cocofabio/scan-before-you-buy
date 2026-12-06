@@ -74,6 +74,36 @@ class TokenScannerTest {
     }
 
     @Test
+    fun rpcErrorBodyIsAFailureNotARedReport() = runBlocking {
+        var marketCalled = false
+        val scanner = TokenScanner(
+            rpc = FixtureRpc(fixture("fixtures/rpc_error.json"), "{}", "{}"),
+            market = lookup {
+                marketCalled = true
+                MarketLookup.NotListed
+            },
+        )
+        val outcome = scanner.scan(usdc)
+        assertTrue(outcome is ScanOutcome.Failed)
+        assertTrue((outcome as ScanOutcome.Failed).message.contains("Invalid param"))
+        assertTrue(!marketCalled)
+    }
+
+    @Test
+    fun unparsedAccountDataIsAFailureNotARedReport() = runBlocking {
+        val body = """
+            {"jsonrpc":"2.0","result":{"context":{"slot":1},"value":{"data":["","base64"],"executable":false,"lamports":1,"owner":"$LEGACY_TOKEN_PROGRAM","rentEpoch":0,"space":82}},"id":1}
+        """.trimIndent()
+        val scanner = TokenScanner(
+            rpc = FixtureRpc(body, "{}", "{}"),
+            market = lookup { MarketLookup.NotListed },
+        )
+        val outcome = scanner.scan(usdc)
+        assertTrue(outcome is ScanOutcome.Failed)
+        assertTrue((outcome as ScanOutcome.Failed).message.contains("parsed"))
+    }
+
+    @Test
     fun rpcTransportFailureDoesNotInventAVerdict() = runBlocking {
         val scanner = TokenScanner(
             rpc = object : RpcApi {

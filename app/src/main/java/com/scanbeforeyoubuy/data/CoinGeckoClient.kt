@@ -80,9 +80,8 @@ internal class CoinGeckoClient(
             .header("User-Agent", "ScanBeforeYouBuy/1.0")
             .get()
             .build()
-        return http.newCall(request).await().use { response ->
-            HttpResult(response.code, response.body?.string().orEmpty().take(MAX_BODY))
-        }
+        val response = http.newCall(request).awaitBody(MAX_BODY)
+        return HttpResult(response.code, response.body)
     }
 
     private fun proxyMessage(code: Int, body: String): String {

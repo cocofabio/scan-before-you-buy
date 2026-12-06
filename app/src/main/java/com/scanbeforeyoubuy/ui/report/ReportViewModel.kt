@@ -53,11 +53,11 @@ internal class ReportViewModel(
         requestKey = key
         state = ReportState.Loading
         viewModelScope.launch {
-            val report = history.get(id)
-            state = if (report == null) {
+            val saved = history.get(id)
+            state = if (saved == null) {
                 ReportState.Error("That scan is no longer on this phone.")
             } else {
-                ReportState.Ready(report, settings.walletAddress.first())
+                ReportState.Ready(saved.report, saved.walletAddress)
             }
         }
     }
