@@ -74,6 +74,7 @@ internal data class ChainSnapshot(
     val holders: List<HolderAccount>,
     val holdersUnavailable: Boolean,
     val holdersRefused: Boolean = false,
+    val holdersTooMany: Boolean = false,
     val ownersResolved: Boolean = true,
     val currentEpoch: Long? = null,
 )
@@ -171,6 +172,7 @@ internal interface RpcApi {
     suspend fun largestAccounts(mint: String): String
     suspend fun multipleAccounts(addresses: List<String>): String
     suspend fun epochInfo(): String
+    suspend fun endpointKey(): String = ""
 }
 
 internal class RpcException(

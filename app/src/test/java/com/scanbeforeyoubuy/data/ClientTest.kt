@@ -4,6 +4,7 @@ import com.scanbeforeyoubuy.domain.MarketLookup
 import com.scanbeforeyoubuy.fixture
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -105,6 +106,28 @@ class ClientTest {
             val lookup = kotlinx.coroutines.runBlocking { client.lookup(usdc) }
             assertTrue(lookup is com.scanbeforeyoubuy.domain.MarketLookup.Mismatch)
             assertEquals(other, (lookup as com.scanbeforeyoubuy.domain.MarketLookup.Mismatch).listedMint)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun readsACoinBodyLargerThanOneOkioSegment() {
+        val payload = """{"id":"usd-coin","symbol":"usdc","name":"USDC","platforms":{"solana":"$usdc"},"padding":"${"x".repeat(100_000)}"}"""
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(payload))
+        server.enqueue(MockResponse().setBody(payload))
+        server.start()
+        try {
+            val http = OkHttpClient()
+            val client = CoinGeckoClient(http, { server.url("/").toString().trimEnd('/') }, requireHttps = false)
+            val lookup = runBlocking { client.lookup(usdc) }
+            assertTrue(lookup is MarketLookup.Listed)
+            assertEquals("USDC", (lookup as MarketLookup.Listed).snapshot.symbol)
+            val raw = http.newCall(Request.Builder().url(server.url("/raw")).build())
+            val capped = runBlocking { raw.awaitBody(4_000) }
+            assertTrue(capped.truncated)
+            assertEquals(4_000, capped.body.length)
         } finally {
             server.shutdown()
         }

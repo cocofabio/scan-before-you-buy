@@ -145,6 +145,16 @@ class ReviewFixesTest {
     }
 
     @Test
+    fun tooManyHoldersIsInfoAndDoesNotChangeACleanVerdict() {
+        val report = score(baseChain().copy(holdersTooMany = true), listed())
+        val finding = report.findings.single { it.id == "holder_concentration" }
+        assertEquals(Severity.Info, finding.severity)
+        assertEquals("Too many holders to rank with this RPC.", finding.detail)
+        assertEquals(Verdict.Green, report.verdict)
+        assertEquals(null, report.top10ShareBps)
+    }
+
+    @Test
     fun proxyRpcIsTheDefaultOnlyWhenARealProxyIsSet() {
         val publicRpc = "https://api.mainnet-beta.solana.com"
         assertEquals(

@@ -34,6 +34,8 @@ internal class SolanaRpcClient(
 
     override suspend fun epochInfo(): String = rpc("getEpochInfo", "[]")
 
+    override suspend fun endpointKey(): String = endpoint().trim()
+
     private suspend fun rpc(method: String, params: String): String {
         try {
             return post(method, params)
@@ -61,6 +63,7 @@ internal class SolanaRpcClient(
             .post(payload.toRequestBody(JSON))
             .build()
         val response = http.newCall(request).awaitBody()
+        if (response.truncated) throw RpcException("The response was too large.")
         return when (response.code) {
             429 -> throw RpcException(
                 "The RPC refused this request.",

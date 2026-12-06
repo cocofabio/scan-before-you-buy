@@ -85,6 +85,7 @@ internal class CoinGeckoClient(
             .get()
             .build()
         val response = http.newCall(request).awaitBody(MAX_BODY)
+        if (response.truncated) throw MarketException("The response was too large.")
         return HttpResult(response.code, response.body)
     }
 

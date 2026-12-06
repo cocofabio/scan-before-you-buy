@@ -1,12 +1,16 @@
 package com.scanbeforeyoubuy.domain
 
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 internal class TokenScanner(
     private val rpc: RpcApi,
     private val market: MintLookup,
+    private val sleep: suspend (Long) -> Unit = { delay(it) },
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
+    private val holderCache = mutableMapOf<String, Pair<HolderRead, Long>>()
     suspend fun scan(
         rawInput: String,
         today: LocalDate = LocalDate.now(ZoneOffset.UTC),
@@ -35,6 +39,7 @@ internal class TokenScanner(
                     holders = holders.holders,
                     holdersUnavailable = holders.unavailable,
                     holdersRefused = holders.refused,
+                    holdersTooMany = holders.tooMany,
                     ownersResolved = holders.ownersResolved,
                     currentEpoch = epoch,
                 )
@@ -71,28 +76,59 @@ internal class TokenScanner(
     }
 
     private suspend fun readHolders(mint: String): HolderRead {
+        val key = "${rpc.endpointKey()}|$mint"
+        val now = nowMs()
+        holderCache[key]?.let { (cached, at) ->
+            if (now - at < HOLDER_CACHE_MS) return cached
+        }
+        var last = emptyHolders(retryable = true)
+        for (attempt in 0..HOLDER_RETRIES) {
+            if (attempt > 0) sleep(HOLDER_BACKOFF_MS[attempt - 1])
+            last = fetchHoldersOnce(mint)
+            if (!last.retryable) break
+        }
+        if (last.cacheable) holderCache[key] = last to nowMs()
+        return last
+    }
+
+    private suspend fun fetchHoldersOnce(mint: String): HolderRead {
         return try {
             when (val parsed = parseLargestAccounts(rpc.largestAccounts(mint))) {
-                is ParseResult.Ok -> HolderRead(parsed.value, unavailable = false, refused = false, ownersResolved = false)
-                is ParseResult.Err -> HolderRead(
-                    holders = emptyList(),
-                    unavailable = true,
-                    refused = isRpcRefusal(parsed.message),
+                is ParseResult.Ok -> HolderRead(
+                    holders = parsed.value,
+                    unavailable = false,
+                    refused = false,
                     ownersResolved = false,
+                    tooMany = false,
+                    retryable = false,
+                    cacheable = true,
                 )
+                is ParseResult.Err -> holderFailure(parsed.message)
             }
         } catch (error: Exception) {
-            HolderRead(
-                holders = emptyList(),
-                unavailable = true,
-                refused = error is RpcException && error.refused || isRpcRefusal(error.message),
-                ownersResolved = false,
-            )
+            holderFailure(error.message.orEmpty(), refusedOverride = error is RpcException && error.refused)
         }
     }
 
+    private fun holderFailure(message: String, refusedOverride: Boolean = false): HolderRead {
+        val text = message.lowercase()
+        val tooMany = "too many accounts" in text
+        val retryable = !tooMany && (
+            "overloaded" in text || "please try again" in text || "502" in text || "bad gateway" in text
+            )
+        val refused = !tooMany && !retryable && (refusedOverride || isRpcRefusal(message))
+        return HolderRead(
+            holders = emptyList(),
+            unavailable = !tooMany,
+            refused = refused,
+            ownersResolved = false,
+            tooMany = tooMany,
+            retryable = retryable,
+        )
+    }
+
     private suspend fun resolveOwners(read: HolderRead): HolderRead {
-        if (read.unavailable || read.holders.isEmpty()) return read
+        if (read.unavailable || read.tooMany || read.holders.isEmpty()) return read
         val top = read.holders.sortedByDescending { it.amountRaw }.take(10)
         val body = try {
             rpc.multipleAccounts(top.map { it.address })
@@ -139,7 +175,22 @@ private data class HolderRead(
     val unavailable: Boolean,
     val refused: Boolean,
     val ownersResolved: Boolean,
+    val tooMany: Boolean = false,
+    val retryable: Boolean = false,
+    val cacheable: Boolean = false,
 )
+
+private fun emptyHolders(retryable: Boolean) = HolderRead(
+    holders = emptyList(),
+    unavailable = true,
+    refused = false,
+    ownersResolved = false,
+    retryable = retryable,
+)
+
+private const val HOLDER_CACHE_MS = 60_000L
+private const val HOLDER_RETRIES = 2
+private val HOLDER_BACKOFF_MS = longArrayOf(400L, 1_200L)
 
 internal fun safeMessage(error: Exception, fallback: String): String {
     val raw = error.message?.trim().orEmpty()

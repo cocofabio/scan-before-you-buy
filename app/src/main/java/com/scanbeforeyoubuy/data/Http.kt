@@ -10,7 +10,11 @@ import kotlin.coroutines.resumeWithException
 
 internal class MarketException(message: String) : Exception(message)
 
-internal data class CompletedCall(val code: Int, val body: String)
+internal data class CompletedCall(
+    val code: Int,
+    val body: String,
+    val truncated: Boolean = false,
+)
 
 internal suspend fun Call.awaitBody(maxChars: Int = Int.MAX_VALUE): CompletedCall =
     suspendCancellableCoroutine { continuation ->
@@ -24,14 +28,19 @@ internal suspend fun Call.awaitBody(maxChars: Int = Int.MAX_VALUE): CompletedCal
                 val completed = try {
                     response.use { open ->
                         val source = open.body?.source()
-                        val text = if (source == null || maxChars <= 0) {
-                            ""
+                        if (source == null || maxChars <= 0) {
+                            CompletedCall(code = open.code, body = "")
                         } else {
                             val limited = okio.Buffer()
-                            source.read(limited, maxChars.toLong())
-                            limited.readUtf8()
+                            var remaining = maxChars.toLong()
+                            while (remaining > 0) {
+                                val read = source.read(limited, remaining)
+                                if (read == -1L) break
+                                remaining -= read
+                            }
+                            val truncated = remaining == 0L && !source.exhausted()
+                            CompletedCall(code = open.code, body = limited.readUtf8(), truncated = truncated)
                         }
-                        CompletedCall(code = open.code, body = text)
                     }
                 } catch (error: Exception) {
                     if (continuation.isActive) continuation.resumeWithException(error)
