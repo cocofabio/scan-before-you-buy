@@ -8,8 +8,6 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-internal class RpcException(message: String) : Exception(message)
-
 internal class MarketException(message: String) : Exception(message)
 
 internal data class CompletedCall(val code: Int, val body: String)
@@ -25,11 +23,15 @@ internal suspend fun Call.awaitBody(maxChars: Int = Int.MAX_VALUE): CompletedCal
             override fun onResponse(call: Call, response: Response) {
                 val completed = try {
                     response.use { open ->
-                        val text = open.body?.string().orEmpty()
-                        CompletedCall(
-                            code = open.code,
-                            body = if (text.length <= maxChars) text else text.take(maxChars),
-                        )
+                        val source = open.body?.source()
+                        val text = if (source == null || maxChars <= 0) {
+                            ""
+                        } else {
+                            val limited = okio.Buffer()
+                            source.read(limited, maxChars.toLong())
+                            limited.readUtf8()
+                        }
+                        CompletedCall(code = open.code, body = text)
                     }
                 } catch (error: Exception) {
                     if (continuation.isActive) continuation.resumeWithException(error)

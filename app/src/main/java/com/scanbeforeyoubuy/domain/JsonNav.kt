@@ -10,6 +10,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import java.math.BigInteger
 
 internal val LenientJson = Json {
     ignoreUnknownKeys = true
@@ -37,6 +38,20 @@ internal fun JsonObject.str(key: String): String? {
 }
 
 internal fun JsonObject.nullableString(key: String): String? = str(key)?.takeIf { it.isNotBlank() }
+
+internal fun JsonObject.long(key: String): Long? {
+    val element = this[key] ?: return null
+    if (element is JsonNull) return null
+    val primitive = element as? JsonPrimitive ?: return null
+    return primitive.longOrNull ?: primitive.content.toLongOrNull()
+}
+
+internal fun JsonObject.bigInteger(key: String): BigInteger? {
+    val element = this[key] ?: return null
+    if (element is JsonNull) return null
+    val primitive = element as? JsonPrimitive ?: return null
+    return primitive.content.substringBefore('.').toBigIntegerOrNull()
+}
 
 internal fun JsonObject.int(key: String): Int? {
     val element = this[key] ?: return null

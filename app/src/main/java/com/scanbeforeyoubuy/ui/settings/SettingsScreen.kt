@@ -76,7 +76,12 @@ internal fun SettingsScreen(
                 onValueChange = viewModel::onRpcChange,
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Solana RPC URL") },
-                supportingText = { Text(viewModel.rpcError ?: "Default is the public mainnet-beta endpoint.") },
+                supportingText = {
+                    Text(
+                        viewModel.rpcError
+                            ?: "Default is the proxy /v1/rpc when a proxy is set, and the public mainnet endpoint otherwise. Saving here overrides that.",
+                    )
+                },
                 isError = viewModel.rpcError != null,
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),

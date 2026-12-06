@@ -78,6 +78,39 @@ class ClientTest {
     }
 
     @Test
+    fun rpcRetriesOnceWhenTheEndpointReturns429() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(429).setBody("busy"))
+        server.enqueue(MockResponse().setBody(fixture("fixtures/mint_revoked.json")))
+        server.start()
+        try {
+            val client = SolanaRpcClient(OkHttpClient(), { server.url("/").toString().trimEnd('/') }, requireHttps = false)
+            val body = kotlinx.coroutines.runBlocking { client.accountInfo(usdc) }
+            assertTrue(body.contains("mintAuthority"))
+            assertEquals(2, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun listingForADifferentSolanaMintIsAMismatch() {
+        val server = MockWebServer()
+        val other = "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo"
+        val body = fixture("fixtures/coingecko_listed.json").replace(usdc, other)
+        server.enqueue(MockResponse().setBody(body))
+        server.start()
+        try {
+            val client = CoinGeckoClient(OkHttpClient(), { server.url("/").toString().trimEnd('/') }, requireHttps = false)
+            val lookup = kotlinx.coroutines.runBlocking { client.lookup(usdc) }
+            assertTrue(lookup is com.scanbeforeyoubuy.domain.MarketLookup.Mismatch)
+            assertEquals(other, (lookup as com.scanbeforeyoubuy.domain.MarketLookup.Mismatch).listedMint)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun httpsIsRequiredForTheRealClients() {
         val client = CoinGeckoClient(OkHttpClient(), baseUrl = { "http://proxy.example/api" })
         val failed = runCatching { runBlocking { client.search("usdc") } }

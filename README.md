@@ -71,6 +71,8 @@ cp local.properties.example local.properties
 
 `PROXY_BASE_URL` is used when `proxy.base.url` is absent. If neither is set, the APK ships with `https://proxy.example.invalid` and market rows say the proxy could not be checked. The URL can also be changed in Settings after install.
 
+When a real proxy URL is set and Settings has no RPC override, chain calls go to `<proxy>/v1/rpc`. Otherwise they use the public mainnet endpoint. Both can be changed in Settings. `siws.domain` (or `SIWS_DOMAIN`) sets the Sign-In With Solana domain. The default is `cocofabio.github.io`. The wallet identity URI is `https://cocofabio.github.io/scan-before-you-buy` and the icon is `icon.png` on that site. `docs/` is what GitHub Pages should publish for that URL.
+
 The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r` that path. Android Studio can open `HomePreview` and `ReportPreview` without a device.
 
 Proxy tests:
@@ -84,16 +86,48 @@ npm run typecheck
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `./gradlew assembleDebug test`, runs the proxy tests, and uploads the debug APK as an artifact.
 
-The Android client uses `com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.1.1`. That release still speaks Sign-In With Solana and compiles against SDK 35. UI text uses Figtree, licensed under the SIL Open Font License in `third_party/figtree/OFL.txt`.
+The Android client uses `com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.1.1`. Release builds run R8. UI text uses Figtree, licensed under the SIL Open Font License in `third_party/figtree/OFL.txt`.
+
+## Signed release APK
+
+The keystore stays on your machine. `*.keystore` and `*.jks` are gitignored, and the passwords live only in `local.properties`, which is also gitignored.
+
+```bash
+keytool -genkeypair -v -keystore "$HOME/scan-release.keystore" -alias scan \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Add these lines to `local.properties` (use the same password for the store and the key; PKCS12 ignores a separate key password):
+
+```
+release.store.file=/absolute/path/scan-release.keystore
+release.store.password=your-store-password
+release.key.alias=scan
+release.key.password=your-store-password
+```
+
+```bash
+./gradlew assembleRelease
+```
+
+The signed APK is `app/build/outputs/apk/release/app-release.apk`. Attach it to a GitHub release:
+
+```bash
+gh release create v1.0.0 app/build/outputs/apk/release/app-release.apk \
+  --title "Scan Before You Buy 1.0.0" \
+  --notes "Read-only Solana token scanner for Android."
+```
+
+Do not commit the keystore or the passwords.
 
 ## Run it on an emulator with Fake Wallet
 
 1. Create an Android emulator image, API 26 or newer. A Google APIs image is fine. The Seeker is a real phone; the emulator is how you try Mobile Wallet Adapter without one.
 2. Clone [solana-mobile/mobile-wallet-adapter](https://github.com/solana-mobile/mobile-wallet-adapter) and build the `fakewallet` module's debug APK. Install it on the emulator (`adb install` the APK Gradle prints). Open Fake Wallet once so it can answer `solana-wallet://` intents.
-3. Install this app's debug APK. Leave the RPC on public mainnet-beta unless you have another HTTPS endpoint.
-4. Deploy the proxy (next section) and either rebuild with `proxy.base.url` or paste the worker URL into Settings.
-5. On the home screen, tap **Sign in with a wallet**. Fake Wallet opens. Approve the Sign-In With Solana message. If that wallet build is simulating "sign-in not supported", the Mobile Wallet Adapter client falls back to `signMessage` for the same text. Either way this app stores the address locally and shows **Scanned by** plus a shortened address. It never builds a transaction.
-6. Paste `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` (USDC) and tap **Check**. You should get a red report because the mint authority is still set.
+3. Install this app's debug APK.
+4. Deploy the proxy (next section) and either rebuild with `proxy.base.url` or paste the worker URL into Settings. With a proxy set and no RPC override, holder lookups go through `<proxy>/v1/rpc`. Public mainnet is only the fallback, and it usually refuses `getTokenLargestAccounts`.
+5. On the home screen, tap **Sign in with a wallet**. Fake Wallet opens. Approve the Sign-In With Solana message. The domain is `cocofabio.github.io` unless you changed `siws.domain`. If that wallet build is simulating "sign-in not supported", the Mobile Wallet Adapter client falls back to `signMessage` for the same text. Either way this app stores the address locally and shows **Scanned by** plus a shortened address. It never builds a transaction.
+6. Paste `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` (USDC) and tap **Check**. The report stays red because the mint authority is still set. An extra row explains that a CoinGecko-listed stablecoin is often issuer-controlled on purpose. That row does not clear the red checks.
 7. For the camera, the emulator's virtual scene can show a QR image, or use **Search CoinGecko** and pick a Solana coin. A QR that is not a mint stays on the scanner with a short error.
 
 Sign-out clears the label on the phone. If the process still holds a wallet auth token, sign-out also asks the wallet to deauthorize. That is not a transaction.
@@ -105,10 +139,15 @@ cd proxy
 npm ci
 npx wrangler login
 npx wrangler secret put COINGECKO_API_KEY
+npx wrangler secret put SOLANA_RPC_URL
 npx wrangler deploy
 ```
 
-`COINGECKO_API_KEY` is a Worker secret. Do not put it in `wrangler.toml`, `local.properties`, or the app.
+`COINGECKO_API_KEY` and `SOLANA_RPC_URL` are Worker secrets. Do not put them in `wrangler.toml`, `local.properties`, or the app.
+
+`SOLANA_RPC_URL` is the full https URL of an RPC that allows `getTokenLargestAccounts`, for example a free Helius URL with the key in the query string. The worker forwards only `getAccountInfo`, `getMultipleAccounts`, `getTokenSupply`, `getTokenLargestAccounts`, and `getEpochInfo`. Batches are capped at 4. The URL is never returned to the app.
+
+`wrangler.toml` declares a Cloudflare rate limiting binding named `RATE_LIMITER` (30 requests per 60 seconds per IP). It is not an in-memory map, and requests without `CF-Connecting-IP` are rejected instead of sharing one bucket. Search and coin lookups are cached in the Cache API for 120 seconds. RPC responses are not cached.
 
 Demo keys use the defaults already in `wrangler.toml`:
 
@@ -122,7 +161,7 @@ After deploy, Wrangler prints a `*.workers.dev` URL. Put that in `local.properti
 ## Demo video (about 3 minutes)
 
 1. **0:00** Home screen. Say the name, that it is read-only, and that it is not financial advice. Point at the disclaimer.
-2. **0:20** Paste the USDC mint and open the report. Read the red mint-authority line, the yellow freeze-authority line, then supply, decimals, and the CoinGecko price and volume. Say that a familiar asset can still be red because the check is about who can mint or freeze, not about brand.
+2. **0:20** Paste the USDC mint and open the report. Read the red mint-authority line, the yellow freeze-authority line, then the issuer-controlled stablecoin note. Say that the note explains a regulated token, and that the red check is still true: the issuer can mint more. Then show supply, holder concentration (pools called out separately when the proxied RPC can see owners), and the CoinGecko price.
 3. **1:15** Back out. Search "USDC", pick the Solana coin, and show that it lands on the same mint.
 4. **1:40** Scan a QR of a mint (or show the camera permission and a failed non-mint QR, then paste). Keep this short.
 5. **2:05** Settings. Show the RPC default and the proxy URL. Tap Sign in. Fake Wallet approves the message. Return to a "Scanned by" chip. Open scan history and show the USDC row stored on the phone.

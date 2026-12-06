@@ -2,14 +2,28 @@ name = "scan-before-you-buy-proxy"
 main = "src/index.ts"
 compatibility_date = "2026-01-01"
 
-# The API key is not stored in this file.
+# Secrets are not stored in this file.
 #   npx wrangler secret put COINGECKO_API_KEY
+#   npx wrangler secret put SOLANA_RPC_URL
 #
-# Demo keys use the default base and header below.
+# SOLANA_RPC_URL is the full https URL of an RPC that allows
+# getTokenLargestAccounts, for example a free Helius endpoint with the
+# key in the query string. The worker never returns that URL.
+#
+# Demo CoinGecko keys use the default base and header below.
 # A Pro key needs both of these changed together:
 #   COINGECKO_API_BASE = "https://pro-api.coingecko.com/api/v3"
 #   COINGECKO_KEY_HEADER = "x-cg-pro-api-key"
+#
+# RATE_LIMITER is a Cloudflare rate limiting binding, not an in-memory map.
+# namespace_id is local to this worker. 30 requests per 60 seconds per IP.
+# Create it with the binding below; Wrangler creates the namespace on deploy.
 
 [vars]
 COINGECKO_API_BASE = "https://api.coingecko.com/api/v3"
 COINGECKO_KEY_HEADER = "x-cg-demo-api-key"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }

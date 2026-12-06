@@ -18,6 +18,8 @@ class TokenScannerTest {
                 override suspend fun accountInfo(mint: String): String { called = true; return "" }
                 override suspend fun tokenSupply(mint: String): String = ""
                 override suspend fun largestAccounts(mint: String): String = ""
+                override suspend fun multipleAccounts(addresses: List<String>): String = ""
+                override suspend fun epochInfo(): String = ""
             },
             market = lookup { MarketLookup.NotListed },
         )
@@ -110,6 +112,8 @@ class TokenScannerTest {
                 override suspend fun accountInfo(mint: String): String = throw IllegalStateException("connection reset")
                 override suspend fun tokenSupply(mint: String): String = ""
                 override suspend fun largestAccounts(mint: String): String = ""
+                override suspend fun multipleAccounts(addresses: List<String>): String = ""
+                override suspend fun epochInfo(): String = ""
             },
             market = lookup { MarketLookup.NotListed },
         )
@@ -146,9 +150,23 @@ class TokenScannerTest {
         private val account: String,
         private val supply: String,
         private val holders: String,
+        private val owners: String? = null,
+        private val epoch: String = """{"jsonrpc":"2.0","result":{"epoch":800},"id":1}""",
     ) : RpcApi {
         override suspend fun accountInfo(mint: String) = account
         override suspend fun tokenSupply(mint: String) = supply
         override suspend fun largestAccounts(mint: String) = holders
+        override suspend fun epochInfo(): String = epoch
+        override suspend fun multipleAccounts(addresses: List<String>): String {
+            owners?.let { return it }
+            val rows = addresses.joinToString(",") { address ->
+                """{"data":{"parsed":{"info":{"owner":"$WALLET"},"type":"account"}}}"""
+            }
+            return """{"jsonrpc":"2.0","result":{"value":[$rows]},"id":1}"""
+        }
+    }
+
+    private companion object {
+        const val WALLET = "BsQ9kujedHdXDwEhHNsfr8JeqrRxyFfRQsMicocLaUN2"
     }
 }

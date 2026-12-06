@@ -11,8 +11,11 @@ internal class ScanApp : Application() {
         super.onCreate()
         graph = AppGraph(
             context = this,
-            defaultRpcUrl = BuildConfig.DEFAULT_RPC_URL,
+            publicRpcUrl = BuildConfig.DEFAULT_RPC_URL,
             defaultProxyUrl = BuildConfig.PROXY_BASE_URL,
+            identityUri = BuildConfig.MWA_IDENTITY_URI,
+            iconUri = BuildConfig.MWA_ICON_URI,
+            siwsDomain = BuildConfig.SIWS_DOMAIN,
         )
     }
 }

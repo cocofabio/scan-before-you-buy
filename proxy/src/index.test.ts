@@ -1,14 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { handleRequest, isMint, resetRateLimiterForTests, type Env } from "./index";
+import { handleRequest, isMint, type Env, type RateLimiter } from "./index";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const KEY = "demo-key-not-real";
+
+function allowAll(): RateLimiter {
+  return { async limit() { return { success: true }; } };
+}
 
 function env(overrides: Partial<Env> = {}): Env {
   return {
     COINGECKO_API_KEY: KEY,
     COINGECKO_API_BASE: "https://api.coingecko.com/api/v3",
     COINGECKO_KEY_HEADER: "x-cg-demo-api-key",
+    SOLANA_RPC_URL: "https://rpc.example/solana?api-key=super-secret-key",
+    RATE_LIMITER: allowAll(),
     ...overrides,
   };
 }
@@ -20,7 +26,6 @@ function request(path: string, init: RequestInit = {}, ip = "203.0.113.10"): Req
 }
 
 afterEach(() => {
-  resetRateLimiterForTests();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -119,21 +124,115 @@ describe("guards", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("rate limits per IP", async () => {
-    vi.stubGlobal(
-      "fetch",
-      async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
-    );
-    for (let i = 0; i < 30; i++) {
-      const ok = await handleRequest(request("/v1/search?query=sol"), env());
-      expect(ok.status).toBe(200);
-    }
-    const blocked = await handleRequest(request("/v1/search?query=sol"), env());
-    expect(blocked.status).toBe(429);
-    expect(await blocked.json()).toEqual({ error: "rate_limited" });
-
-    const other = await handleRequest(request("/v1/search?query=sol", {}, "203.0.113.11"), env());
+  it("uses the rate-limit binding per IP and never a shared anonymous bucket", async () => {
+    const keys: string[] = [];
+    const limiter: RateLimiter = {
+      async limit({ key }) {
+        keys.push(key);
+        return { success: key !== "203.0.113.10" || keys.filter((item) => item === key).length <= 1 };
+      },
+    };
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    const first = await handleRequest(request("/v1/search?query=sol"), env({ RATE_LIMITER: limiter }));
+    const second = await handleRequest(request("/v1/search?query=sol"), env({ RATE_LIMITER: limiter }));
+    const other = await handleRequest(request("/v1/search?query=sol", {}, "203.0.113.11"), env({ RATE_LIMITER: limiter }));
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(429);
     expect(other.status).toBe(200);
+    expect(keys).not.toContain("anonymous");
+
+    const noIp = new Request("https://proxy.test/v1/search?query=sol");
+    const missing = await handleRequest(noIp, env({ RATE_LIMITER: limiter }));
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toEqual({ error: "missing_client_ip" });
+  });
+
+  it("fails closed when the rate-limit binding is missing", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await handleRequest(request("/v1/search?query=sol"), env({ RATE_LIMITER: undefined }));
+    expect(response.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("rpc proxy", () => {
+  it("forwards allowlisted methods and hides the upstream secret", async () => {
+    const seen: string[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      seen.push(String(input));
+      expect(init?.method).toBe("POST");
+      return new Response(JSON.stringify({ jsonrpc: "2.0", result: { value: [] }, id: 1 }), { status: 200 });
+    });
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getTokenLargestAccounts",
+      params: [USDC],
+    });
+    const response = await handleRequest(request("/v1/rpc", { method: "POST", body }), env());
+    expect(response.status).toBe(200);
+    expect(seen).toEqual(["https://rpc.example/solana?api-key=super-secret-key"]);
+    expect(await response.text()).not.toContain("super-secret-key");
+
+    const blocked = await handleRequest(
+      request("/v1/rpc", {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getBalance", params: [USDC] }),
+      }),
+      env(),
+    );
+    expect(blocked.status).toBe(400);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("caps batches and accepts getEpochInfo", async () => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
+    const calls = Array.from({ length: 5 }, () => ({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getEpochInfo",
+      params: [],
+    }));
+    const tooBig = await handleRequest(request("/v1/rpc", { method: "POST", body: JSON.stringify(calls) }), env());
+    expect(tooBig.status).toBe(400);
+    const epoch = await handleRequest(
+      request("/v1/rpc", {
+        method: "POST",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getEpochInfo", params: [] }),
+      }),
+      env(),
+    );
+    expect(epoch.status).toBe(200);
+  });
+});
+
+describe("cache", () => {
+  it("caches search responses for a short time", async () => {
+    const store = new Map<string, Response>();
+    const cache = {
+      async match(input: Request) {
+        return store.get(input.url)?.clone();
+      },
+      async put(input: Request, response: Response) {
+        store.set(input.url, response.clone());
+      },
+    };
+    vi.stubGlobal("caches", { default: cache });
+    let fetches = 0;
+    vi.stubGlobal("fetch", async () => {
+      fetches += 1;
+      return new Response(JSON.stringify({ coins: [{ id: "usd-coin" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const first = await handleRequest(request("/v1/search?query=usd"), env());
+    const second = await handleRequest(request("/v1/search?query=usd"), env());
+    expect(first.status).toBe(200);
+    expect(await second.json()).toEqual({ coins: [{ id: "usd-coin" }] });
+    expect(fetches).toBe(1);
+    expect(second.headers.get("cache-control")).toContain("max-age=");
   });
 });
 

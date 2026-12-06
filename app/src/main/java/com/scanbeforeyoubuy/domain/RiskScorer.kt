@@ -30,11 +30,13 @@ internal fun score(
     val findings = buildList {
         add(mintAuthorityFinding(mint.mintAuthority))
         add(freezeAuthorityFinding(mint.freezeAuthority))
-        addAll(extensionFindings(mint))
+        addAll(extensionFindings(mint, chain.currentEpoch))
         add(supplyFinding(mint, chain.supply, supplyUi))
         val concentration = concentrationFinding(supplyRaw, chain)
         add(concentration.finding)
+        concentration.note?.let { add(it) }
         addAll(marketFindings(market, today))
+        issuerFinding(mint, market)?.let { add(it) }
     }
     val top10 = concentrationShare(supplyRaw, chain)
     val verdict = verdictOf(findings)
@@ -52,6 +54,7 @@ internal fun score(
         market = snapshot,
         marketState = when (market) {
             is MarketLookup.Listed -> "listed"
+            is MarketLookup.Mismatch -> "mismatch"
             MarketLookup.NotListed -> "not_listed"
             is MarketLookup.Unavailable -> "unavailable"
         },
@@ -119,7 +122,7 @@ private fun freezeAuthorityFinding(authority: String?): Finding {
     }
 }
 
-private fun extensionFindings(mint: MintFacts): List<Finding> {
+private fun extensionFindings(mint: MintFacts, currentEpoch: Long?): List<Finding> {
     if (mint.program == TokenProgram.Legacy) {
         return listOf(
             Finding(
@@ -134,13 +137,57 @@ private fun extensionFindings(mint: MintFacts): List<Finding> {
     val delegate = mint.extensions.filterIsInstance<TokenExtension.PermanentDelegate>().firstOrNull()
     val hook = mint.extensions.filterIsInstance<TokenExtension.TransferHook>().firstOrNull()
     val frozen = mint.extensions.filterIsInstance<TokenExtension.DefaultAccountState>().firstOrNull()
+    val confidential = mint.extensions.filterIsInstance<TokenExtension.Confidential>()
     val others = mint.extensions.filterIsInstance<TokenExtension.Other>()
     val findings = mutableListOf(
-        transferFeeFinding(fee),
+        transferFeeFinding(fee, currentEpoch, mint.decimals),
         permanentDelegateFinding(delegate),
         transferHookFinding(hook),
         defaultFrozenFinding(frozen),
     )
+    if (mint.extensions.any { it is TokenExtension.NonTransferable }) {
+        findings += Finding(
+            id = "non_transferable",
+            title = "Non-transferable",
+            severity = Severity.Danger,
+            detail = "This token cannot be transferred. A buyer cannot sell it.",
+        )
+    }
+    mint.extensions.filterIsInstance<TokenExtension.Pausable>().firstOrNull()?.let { pause ->
+        val who = pause.authority?.let { " ${shortenAddress(it)} can pause transfers." } ?: ""
+        findings += Finding(
+            id = "pausable",
+            title = "Pause",
+            severity = Severity.Caution,
+            detail = "A pause switch can halt every transfer.$who",
+        )
+    }
+    mint.extensions.filterIsInstance<TokenExtension.MintCloseAuthority>().firstOrNull()?.let { close ->
+        val who = close.closeAuthority?.let { " It is set to ${shortenAddress(it)}." } ?: ""
+        findings += Finding(
+            id = "mint_close_authority",
+            title = "Mint close authority",
+            severity = Severity.Caution,
+            detail = "Someone can close this mint account.$who",
+        )
+    }
+    mint.extensions.filterIsInstance<TokenExtension.ScaledUiAmount>().firstOrNull()?.let { scaled ->
+        val multiplier = scaled.multiplier?.let { " The current multiplier is $it." } ?: ""
+        findings += Finding(
+            id = "scaled_ui_amount",
+            title = "Scaled display amount",
+            severity = Severity.Caution,
+            detail = "A scaled UI amount can change the balance a wallet shows without changing the raw supply.$multiplier",
+        )
+    }
+    if (confidential.isNotEmpty()) {
+        findings += Finding(
+            id = "confidential_transfer",
+            title = "Confidential transfers",
+            severity = Severity.Info,
+            detail = "Confidential transfer extensions are present (${confidential.joinToString { it.name }}). They can hide amounts from a public RPC. This row does not by itself mean the token is hostile.",
+        )
+    }
     if (others.isNotEmpty()) {
         findings += Finding(
             id = "other_extensions",
@@ -152,7 +199,13 @@ private fun extensionFindings(mint: MintFacts): List<Finding> {
     return findings
 }
 
-private fun transferFeeFinding(fee: TokenExtension.TransferFee?): Finding {
+private data class FeeLeg(val basisPoints: Int, val epoch: Long, val maximumFee: BigInteger?)
+
+private fun transferFeeFinding(
+    fee: TokenExtension.TransferFee?,
+    currentEpoch: Long?,
+    decimals: Int,
+): Finding {
     if (fee == null) {
         return Finding(
             id = "transfer_fee",
@@ -161,39 +214,66 @@ private fun transferFeeFinding(fee: TokenExtension.TransferFee?): Finding {
             detail = "No transfer fee is configured.",
         )
     }
-    val higher = maxOf(fee.olderBasisPoints, fee.newerBasisPoints).coerceAtLeast(0)
+    val older = FeeLeg(fee.olderBasisPoints, fee.olderEpoch, fee.olderMaximumFee)
+    val newer = FeeLeg(fee.newerBasisPoints, fee.newerEpoch, fee.newerMaximumFee)
+    val (active, scheduled) = selectFee(older, newer, currentEpoch)
     val authority = fee.configAuthority
+    val tiny = active.maximumFee != null && active.maximumFee < BigInteger.TEN.pow(decimals.coerceIn(0, 18))
     val authorityNote = if (authority == null) {
         " The fee authority is revoked."
     } else {
         " ${shortenAddress(authority)} can change the fee."
     }
-    return when {
-        higher == 0 && authority == null -> Finding(
-            id = "transfer_fee",
-            title = "Transfer fee",
-            severity = Severity.Ok,
-            detail = "A transfer-fee extension is present, but the fee is 0% and nobody can turn it back on.",
-        )
-        higher == 0 -> Finding(
-            id = "transfer_fee",
-            title = "Transfer fee",
-            severity = Severity.Caution,
-            detail = "The transfer fee is 0% right now, but ${shortenAddress(authority!!)} can raise it later.",
-        )
-        higher >= RiskThresholds.FEE_DANGER_BPS -> Finding(
-            id = "transfer_fee",
-            title = "Transfer fee",
-            severity = Severity.Danger,
-            detail = "Transfers can take a fee of ${formatFeePercent(higher)}, which is high enough to trap a seller.$authorityNote",
-        )
-        else -> Finding(
-            id = "transfer_fee",
-            title = "Transfer fee",
-            severity = Severity.Caution,
-            detail = "Transfers can take a fee of ${formatFeePercent(higher)}.$authorityNote",
-        )
+    val epochNote = if (currentEpoch == null && scheduled != null) {
+        " The current epoch could not be read, so the newer fee is treated as scheduled rather than active."
+    } else {
+        ""
     }
+    val scheduledNote = if (scheduled == null) {
+        ""
+    } else {
+        " A fee of ${formatFeePercent(scheduled.basisPoints)} is scheduled for epoch ${scheduled.epoch} and is not active yet."
+    }
+    val capNote = when {
+        active.maximumFee == null -> ""
+        tiny -> " The fee is capped at a tiny maximum of ${active.maximumFee} raw units."
+        else -> " The maximum fee is ${active.maximumFee} raw units."
+    }
+    val base = when {
+        active.basisPoints == 0 && authority == null && scheduled == null ->
+            "A transfer-fee extension is present, but the fee is 0% and nobody can turn it back on."
+        active.basisPoints == 0 && scheduled == null ->
+            "The transfer fee is 0% right now, but ${shortenAddress(authority!!)} can raise it later."
+        active.basisPoints >= RiskThresholds.FEE_DANGER_BPS && !tiny ->
+            "Transfers can take a fee of ${formatFeePercent(active.basisPoints)}, which is high enough to trap a seller.$authorityNote"
+        active.basisPoints > 0 ->
+            "Transfers can take a fee of ${formatFeePercent(active.basisPoints)}.$authorityNote"
+        else ->
+            "The transfer fee that is active now is 0%.$authorityNote"
+    }
+    val severity = when {
+        active.basisPoints >= RiskThresholds.FEE_DANGER_BPS && !tiny -> Severity.Danger
+        active.basisPoints > 0 || scheduled != null || authority != null -> Severity.Caution
+        else -> Severity.Ok
+    }
+    return Finding(
+        id = "transfer_fee",
+        title = "Transfer fee",
+        severity = severity,
+        detail = base + capNote + scheduledNote + epochNote,
+    )
+}
+
+private fun selectFee(older: FeeLeg, newer: FeeLeg, currentEpoch: Long?): Pair<FeeLeg, FeeLeg?> {
+    if (currentEpoch == null) {
+        if (newer.epoch > older.epoch && newer.basisPoints != older.basisPoints) {
+            return older to newer
+        }
+        return newer to null
+    }
+    val active = if (currentEpoch >= newer.epoch) newer else older
+    val scheduled = if (newer.epoch > currentEpoch && newer.basisPoints > active.basisPoints) newer else null
+    return active to scheduled
 }
 
 private fun permanentDelegateFinding(delegate: TokenExtension.PermanentDelegate?): Finding {
@@ -292,9 +372,21 @@ private fun supplyFinding(mint: MintFacts, supply: SupplyFacts?, supplyUi: Strin
     )
 }
 
-private data class Concentration(val finding: Finding, val bps: Int?)
+private data class Concentration(val finding: Finding, val note: Finding?, val bps: Int?)
 
 private fun concentrationFinding(supplyRaw: BigInteger, chain: ChainSnapshot): Concentration {
+    if (chain.holdersRefused) {
+        return Concentration(
+            Finding(
+                id = "holder_concentration",
+                title = "Holder concentration",
+                severity = Severity.Caution,
+                detail = "The RPC refused getTokenLargestAccounts, so holder concentration is unknown.",
+            ),
+            null,
+            null,
+        )
+    }
     if (chain.holdersUnavailable) {
         return Concentration(
             Finding(
@@ -303,6 +395,7 @@ private fun concentrationFinding(supplyRaw: BigInteger, chain: ChainSnapshot): C
                 severity = Severity.Caution,
                 detail = "The largest holder accounts could not be loaded, so concentration is unknown.",
             ),
+            null,
             null,
         )
     }
@@ -314,6 +407,7 @@ private fun concentrationFinding(supplyRaw: BigInteger, chain: ChainSnapshot): C
                 severity = Severity.Info,
                 detail = "Holder concentration was skipped because supply is zero.",
             ),
+            null,
             null,
         )
     }
@@ -327,9 +421,12 @@ private fun concentrationFinding(supplyRaw: BigInteger, chain: ChainSnapshot): C
                 detail = "The RPC returned no holder accounts, so concentration is unknown.",
             ),
             null,
+            null,
         )
     }
-    val sum = top.fold(BigInteger.ZERO) { acc, holder -> acc + holder.amountRaw }
+    val counted = if (chain.ownersResolved) top.filter { !it.excluded } else top
+    val excluded = if (chain.ownersResolved) top.filter { it.excluded } else emptyList()
+    val sum = counted.fold(BigInteger.ZERO) { acc, holder -> acc + holder.amountRaw }
     if (sum > supplyRaw) {
         return Concentration(
             Finding(
@@ -338,43 +435,77 @@ private fun concentrationFinding(supplyRaw: BigInteger, chain: ChainSnapshot): C
                 severity = Severity.Caution,
                 detail = "The largest accounts add up to more than the reported supply. That can happen when the two reads land on different slots, so concentration is not trusted here.",
             ),
+            exclusionNote(excluded, supplyRaw),
             null,
         )
     }
-    val bps = sum.multiply(BigInteger.valueOf(10_000)).divide(supplyRaw).toInt()
-    val countLabel = if (top.size == 1) "The largest account holds" else "The ${top.size} largest accounts hold"
+    val bps = if (counted.isEmpty()) 0 else sum.multiply(BigInteger.valueOf(10_000)).divide(supplyRaw).toInt()
     val share = formatPercentFromBps(bps)
-    val pools = " Pools and program accounts are included, so this is a hint, not a list of people."
-    val finding = when {
-        bps >= RiskThresholds.CONCENTRATION_DANGER_BPS -> Finding(
-            id = "holder_concentration",
-            title = "Holder concentration",
-            severity = Severity.Danger,
-            detail = "$countLabel $share of supply. Most of the tokens sit in a handful of accounts, which can dump the price.$pools",
-        )
-        bps >= RiskThresholds.CONCENTRATION_CAUTION_BPS -> Finding(
-            id = "holder_concentration",
-            title = "Holder concentration",
-            severity = Severity.Caution,
-            detail = "$countLabel $share of supply. A few accounts can move the price.$pools",
-        )
-        else -> Finding(
-            id = "holder_concentration",
-            title = "Holder concentration",
-            severity = Severity.Ok,
-            detail = "$countLabel $share of supply.$pools",
-        )
+    val countLabel = when (counted.size) {
+        0 -> "No wallet in the resolved top accounts holds a share. Counted wallets hold"
+        1 -> "The largest wallet holds"
+        else -> "The ${counted.size} largest wallets hold"
     }
-    return Concentration(finding, bps)
+    var severity = when {
+        bps >= RiskThresholds.CONCENTRATION_DANGER_BPS -> Severity.Danger
+        bps >= RiskThresholds.CONCENTRATION_CAUTION_BPS -> Severity.Caution
+        else -> Severity.Ok
+    }
+    val unresolved = if (!chain.ownersResolved) {
+        severity = Severity.Caution
+        " Owner accounts could not be resolved, so pools may still be included. This result is capped at caution."
+    } else {
+        ""
+    }
+    val walletNote = if (chain.ownersResolved) {
+        " Pool, vault, and burn accounts that could be identified are not counted as wallets."
+    } else {
+        ""
+    }
+    val finding = Finding(
+        id = "holder_concentration",
+        title = "Holder concentration",
+        severity = severity,
+        detail = "$countLabel $share of supply.$walletNote$unresolved",
+    )
+    return Concentration(finding, exclusionNote(excluded, supplyRaw), bps)
+}
+
+private fun exclusionNote(excluded: List<HolderAccount>, supplyRaw: BigInteger): Finding? {
+    if (excluded.isEmpty() || supplyRaw.signum() <= 0) return null
+    val sum = excluded.fold(BigInteger.ZERO) { acc, holder -> acc + holder.amountRaw }
+    val bps = if (sum > supplyRaw) null else sum.multiply(BigInteger.valueOf(10_000)).divide(supplyRaw).toInt()
+    val share = bps?.let { formatPercentFromBps(it) } ?: "an unknown share"
+    return Finding(
+        id = "holder_exclusions",
+        title = "Excluded accounts",
+        severity = Severity.Info,
+        detail = "Left out ${excluded.size} pool, vault, or burn accounts from the holder list. They hold $share of supply and are not counted as wallets.",
+    )
 }
 
 private fun concentrationShare(supplyRaw: BigInteger, chain: ChainSnapshot): Int? {
-    if (chain.holdersUnavailable || supplyRaw.signum() <= 0) return null
+    if (chain.holdersUnavailable || chain.holdersRefused || supplyRaw.signum() <= 0) return null
     val top = chain.holders.sortedByDescending { it.amountRaw }.take(10)
-    if (top.isEmpty()) return null
-    val sum = top.fold(BigInteger.ZERO) { acc, holder -> acc + holder.amountRaw }
+    val counted = if (chain.ownersResolved) top.filter { !it.excluded } else top
+    if (counted.isEmpty()) return 0
+    val sum = counted.fold(BigInteger.ZERO) { acc, holder -> acc + holder.amountRaw }
     if (sum > supplyRaw) return null
     return sum.multiply(BigInteger.valueOf(10_000)).divide(supplyRaw).toInt()
+}
+
+private fun issuerFinding(mint: MintFacts, market: MarketLookup): Finding? {
+    val listed = market as? MarketLookup.Listed ?: return null
+    if (!listed.snapshot.stablecoin) return null
+    val delegate = mint.extensions.filterIsInstance<TokenExtension.PermanentDelegate>().firstOrNull()?.delegate
+    val controlled = mint.mintAuthority != null || mint.freezeAuthority != null || !delegate.isNullOrBlank()
+    if (!controlled) return null
+    return Finding(
+        id = "issuer_controlled",
+        title = "Issuer-controlled stablecoin",
+        severity = Severity.Info,
+        detail = "CoinGecko lists ${listed.snapshot.name} as a stablecoin, and an issuer still controls minting, freezing, or a permanent delegate. That is normal for a regulated, centrally issued token. The checks above are still true: someone other than the holders can change the supply or lock accounts. This is not a claim that the issuer is trustworthy.",
+    )
 }
 
 private fun marketFindings(market: MarketLookup, today: LocalDate): List<Finding> {
@@ -393,6 +524,14 @@ private fun marketFindings(market: MarketLookup, today: LocalDate): List<Finding
                 title = "Listing",
                 severity = Severity.Caution,
                 detail = "CoinGecko could not be checked (${market.reason}). The on-chain checks above still stand.",
+            ),
+        )
+        is MarketLookup.Mismatch -> listOf(
+            Finding(
+                id = "market_listing",
+                title = "Listing",
+                severity = Severity.Caution,
+                detail = "CoinGecko returned a coin, but the listing doesn't match this mint. That market data is not shown as this token's price or liquidity.",
             ),
         )
         is MarketLookup.Listed -> listedFindings(market.snapshot, today)

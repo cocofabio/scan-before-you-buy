@@ -15,6 +15,15 @@ val localProperties = Properties().apply {
     }
 }
 
+fun siwsDomain(): String {
+    val raw = (
+        localProperties.getProperty("siws.domain")
+            ?: System.getenv("SIWS_DOMAIN")
+            ?: "cocofabio.github.io"
+        ).trim().lowercase()
+    return if (raw.matches(Regex("[a-z0-9.-]{1,253}"))) raw else "cocofabio.github.io"
+}
+
 fun proxyBaseUrl(): String {
     val fromLocal = localProperties.getProperty("proxy.base.url")?.trim().orEmpty()
     val fromEnv = System.getenv("PROXY_BASE_URL")?.trim().orEmpty()
@@ -53,15 +62,43 @@ android {
             "DEFAULT_RPC_URL",
             "\"https://api.mainnet-beta.solana.com\"",
         )
+        buildConfigField("String", "SIWS_DOMAIN", "\"${siwsDomain()}\"")
+        buildConfigField(
+            "String",
+            "MWA_IDENTITY_URI",
+            "\"https://cocofabio.github.io/scan-before-you-buy\"",
+        )
+        buildConfigField(
+            "String",
+            "MWA_ICON_URI",
+            "\"https://cocofabio.github.io/scan-before-you-buy/icon.png\"",
+        )
+    }
+
+    signingConfigs {
+        create("release") {
+            val store = localProperties.getProperty("release.store.file")?.trim().orEmpty()
+            if (store.isNotEmpty()) {
+                storeFile = file(store)
+                storePassword = localProperties.getProperty("release.store.password")
+                keyAlias = localProperties.getProperty("release.key.alias")
+                keyPassword = localProperties.getProperty("release.key.password")
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            val store = localProperties.getProperty("release.store.file")?.trim().orEmpty()
+            if (store.isNotEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

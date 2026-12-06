@@ -89,6 +89,30 @@ internal fun parseLargestAccounts(body: String): ParseResult<List<HolderAccount>
     return ParseResult.Ok(holders)
 }
 
+internal fun parseEpochInfo(body: String): Long? {
+    val root = try {
+        parseJsonObject(body)
+    } catch (_: Exception) {
+        return null
+    }
+    if (root.obj("error") != null) return null
+    return root.obj("result")?.long("epoch")
+}
+
+internal fun parseTokenOwners(body: String): ParseResult<List<String?>> {
+    val value = when (val parsed = rpcValue(body)) {
+        is ParseResult.Err -> return parsed
+        is ParseResult.Ok -> parsed.value
+    }
+    val array = value as? JsonArray ?: return ParseResult.Err("Account owners were not a list.")
+    val owners = array.map { element ->
+        if (element is JsonNull) return@map null
+        val account = element as? JsonObject ?: return@map null
+        account.obj("data")?.obj("parsed")?.obj("info")?.nullableString("owner")
+    }
+    return ParseResult.Ok(owners)
+}
+
 private fun parseExtensions(array: JsonArray?): List<TokenExtension> {
     if (array == null) return emptyList()
     return array.mapNotNull { element ->
@@ -104,6 +128,10 @@ private fun parseExtensions(array: JsonArray?): List<TokenExtension> {
                     newerBasisPoints = newer?.int("transferFeeBasisPoints") ?: 0,
                     configAuthority = state?.nullableString("transferFeeConfigAuthority"),
                     withdrawAuthority = state?.nullableString("withdrawWithheldAuthority"),
+                    olderEpoch = older?.long("epoch") ?: 0,
+                    newerEpoch = newer?.long("epoch") ?: 0,
+                    olderMaximumFee = older?.bigInteger("maximumFee"),
+                    newerMaximumFee = newer?.bigInteger("maximumFee"),
                 )
             }
             "permanentDelegate" -> TokenExtension.PermanentDelegate(
@@ -116,7 +144,22 @@ private fun parseExtensions(array: JsonArray?): List<TokenExtension> {
             "defaultAccountState" -> TokenExtension.DefaultAccountState(
                 accountState = state?.str("accountState") ?: "unknown",
             )
-            else -> TokenExtension.Other(name)
+            "nonTransferable" -> TokenExtension.NonTransferable
+            "pausableConfig" -> TokenExtension.Pausable(
+                authority = state?.nullableString("authority") ?: state?.nullableString("pauseAuthority"),
+            )
+            "mintCloseAuthority" -> TokenExtension.MintCloseAuthority(
+                closeAuthority = state?.nullableString("closeAuthority"),
+            )
+            "scaledUiAmount" -> TokenExtension.ScaledUiAmount(
+                authority = state?.nullableString("authority"),
+                multiplier = state?.str("multiplier"),
+            )
+            else -> if (name.startsWith("confidentialTransfer")) {
+                TokenExtension.Confidential(name)
+            } else {
+                TokenExtension.Other(name)
+            }
         }
     }
 }

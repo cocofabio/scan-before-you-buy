@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.scanbeforeyoubuy.domain.defaultRpcUrl
 import com.scanbeforeyoubuy.domain.normalizeHttpsUrl
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -18,15 +19,16 @@ internal data class AppSettings(
 
 internal class SettingsRepository(
     context: Context,
-    private val defaultRpcUrl: String,
+    private val publicRpcUrl: String,
     private val defaultProxyUrl: String,
 ) {
     private val dataStore = context.applicationContext.settingsDataStore
 
     val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
+        val proxy = prefs[PROXY] ?: defaultProxyUrl
         AppSettings(
-            rpcUrl = prefs[RPC] ?: defaultRpcUrl,
-            proxyBaseUrl = prefs[PROXY] ?: defaultProxyUrl,
+            rpcUrl = prefs[RPC] ?: defaultRpcUrl(proxy, publicRpcUrl),
+            proxyBaseUrl = proxy,
         )
     }
 

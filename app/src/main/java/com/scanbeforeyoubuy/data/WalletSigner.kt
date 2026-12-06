@@ -18,11 +18,14 @@ internal sealed class WalletSignInOutcome {
 
 internal class WalletSigner(
     private val settings: SettingsRepository,
+    identityUri: String,
+    iconUri: String,
+    private val siwsDomain: String,
 ) {
     private val adapter = MobileWalletAdapter(
         connectionIdentity = ConnectionIdentity(
-            identityUri = Uri.parse(IDENTITY),
-            iconUri = Uri.parse("favicon.ico"),
+            identityUri = Uri.parse(identityUri),
+            iconUri = Uri.parse(iconUri),
             identityName = "Scan Before You Buy",
         ),
     ).apply {
@@ -31,7 +34,7 @@ internal class WalletSigner(
 
     suspend fun signIn(sender: ActivityResultSender): WalletSignInOutcome {
         val payload = SignInWithSolana.Payload(
-            "scanbeforeyoubuy.app",
+            siwsDomain,
             "Sign in to label scans on this device. This does not approve a transaction.",
         )
         return try {
@@ -64,9 +67,5 @@ internal class WalletSigner(
             }
         }
         settings.setWalletAddress(null)
-    }
-
-    private companion object {
-        const val IDENTITY = "https://scanbeforeyoubuy.app"
     }
 }

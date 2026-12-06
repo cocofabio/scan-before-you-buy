@@ -64,6 +64,12 @@ internal fun httpsOrNull(raw: String): String? {
     return trimmed
 }
 
+internal fun defaultRpcUrl(proxyBaseUrl: String, publicRpcUrl: String): String {
+    val proxy = normalizeHttpsUrl(proxyBaseUrl).getOrNull() ?: return publicRpcUrl
+    if (proxy.contains("://proxy.example.invalid")) return publicRpcUrl
+    return "$proxy/v1/rpc"
+}
+
 internal fun normalizeHttpsUrl(raw: String): Result<String> {
     val trimmed = raw.trim().trimEnd('/')
     if (trimmed.isEmpty()) {

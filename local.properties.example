@@ -1,6 +1,15 @@
 # Copy to local.properties. This file is gitignored.
 # sdk.dir=/path/to/Android/sdk
 # proxy.base.url=https://scan-before-you-buy-proxy.<account>.workers.dev
+# siws.domain=cocofabio.github.io
 #
 # PROXY_BASE_URL in the environment is used when proxy.base.url is unset.
-# The app can also change the proxy URL in Settings after install.
+# SIWS_DOMAIN overrides siws.domain. The app can also change the proxy and
+# RPC URLs in Settings after install. With a real proxy and no RPC override,
+# chain calls use <proxy>/v1/rpc.
+#
+# Release signing. The keystore file stays outside the repo.
+# release.store.file=/absolute/path/scan-release.keystore
+# release.store.password=
+# release.key.alias=scan
+# release.key.password=

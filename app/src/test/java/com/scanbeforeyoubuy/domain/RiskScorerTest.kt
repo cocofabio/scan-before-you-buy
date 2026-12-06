@@ -60,6 +60,7 @@ class RiskScorerTest {
             supply = SupplyFacts(BigInteger("1000000000"), 9, "1"),
             holders = listOf(HolderAccount("a", BigInteger("100000000"))),
             holdersUnavailable = false,
+            currentEpoch = 800,
         )
         val report = report(chain, MarketLookup.NotListed, "HostileMint111111111111111111111111111111111")
         assertEquals(Verdict.Red, report.verdict)

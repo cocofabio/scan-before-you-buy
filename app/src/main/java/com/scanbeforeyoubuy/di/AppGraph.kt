@@ -19,7 +19,14 @@ import com.scanbeforeyoubuy.ui.wallet.WalletViewModel
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-internal class AppGraph(context: Context, defaultRpcUrl: String, defaultProxyUrl: String) {
+internal class AppGraph(
+    context: Context,
+    publicRpcUrl: String,
+    defaultProxyUrl: String,
+    identityUri: String,
+    iconUri: String,
+    siwsDomain: String,
+) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -28,7 +35,7 @@ internal class AppGraph(context: Context, defaultRpcUrl: String, defaultProxyUrl
 
     val settings = SettingsRepository(
         context = context,
-        defaultRpcUrl = defaultRpcUrl,
+        publicRpcUrl = publicRpcUrl,
         defaultProxyUrl = defaultProxyUrl,
     )
     val history = HistoryRepository(openScanDatabase(context).scans())
@@ -43,7 +50,12 @@ internal class AppGraph(context: Context, defaultRpcUrl: String, defaultProxyUrl
         ),
         market = market,
     )
-    val wallet = WalletSigner(settings)
+    val wallet = WalletSigner(
+        settings = settings,
+        identityUri = identityUri,
+        iconUri = iconUri,
+        siwsDomain = siwsDomain,
+    )
 
     val homeFactory = factory { HomeViewModel(history) }
     val historyFactory = factory { HistoryViewModel(history) }

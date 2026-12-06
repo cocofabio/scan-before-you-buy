@@ -28,7 +28,11 @@ internal class CoinGeckoClient(
         return when (response.code) {
             404 -> MarketLookup.NotListed
             in 200..299 -> when (val parsed = parseMarketCoin(response.body)) {
-                is ParseResult.Ok -> MarketLookup.Listed(parsed.value)
+                is ParseResult.Ok -> if (parsed.value.solanaMint == mint) {
+                    MarketLookup.Listed(parsed.value)
+                } else {
+                    MarketLookup.Mismatch(parsed.value.solanaMint)
+                }
                 is ParseResult.Err -> MarketLookup.Unavailable(parsed.message)
             }
             else -> MarketLookup.Unavailable(proxyMessage(response.code, response.body))

@@ -23,11 +23,13 @@ internal fun parseMarketCoin(body: String): ParseResult<MarketSnapshot> {
     merged.addAll(sites)
     val solana = root.obj("platforms")?.nullableString("solana")
         ?: root.obj("detail_platforms")?.obj("solana")?.nullableString("contract_address")
+    val categories = root.array("categories").toStrings()
+    val symbol = (root.str("symbol") ?: "").uppercase()
     return ParseResult.Ok(
         MarketSnapshot(
             id = id,
             name = root.str("name") ?: id,
-            symbol = (root.str("symbol") ?: "").uppercase(),
+            symbol = symbol,
             priceUsd = market?.obj("current_price")?.double("usd"),
             marketCapUsd = market?.obj("market_cap")?.double("usd"),
             volume24hUsd = market?.obj("total_volume")?.double("usd"),
@@ -35,8 +37,31 @@ internal fun parseMarketCoin(body: String): ParseResult<MarketSnapshot> {
             links = merged.take(6),
             tickerCount = root.array("tickers")?.size ?: 0,
             solanaMint = solana?.takeIf { isSolanaAddress(it) },
+            categories = categories,
+            stablecoin = isStablecoin(id, symbol, categories),
         ),
     )
+}
+
+private val STABLECOIN_IDS = setOf(
+    "usd-coin",
+    "tether",
+    "paypal-usd",
+    "dai",
+    "first-digital-usd",
+    "usds",
+    "ethena-usde",
+)
+
+internal fun isStablecoin(id: String, symbol: String, categories: List<String>): Boolean {
+    if (id in STABLECOIN_IDS) return true
+    if (categories.any { it.equals("Stablecoins", ignoreCase = true) }) return true
+    return symbol in setOf("USDC", "USDT", "PYUSD", "USDS", "FDUSD", "DAI", "USDE")
+}
+
+private fun JsonArray?.toStrings(): List<String> {
+    if (this == null) return emptyList()
+    return mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { value -> value.isNotBlank() } }
 }
 
 internal fun parseSearch(body: String): ParseResult<List<SearchHit>> {

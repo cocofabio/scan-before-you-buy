@@ -21,6 +21,10 @@ internal sealed class TokenExtension {
         val newerBasisPoints: Int,
         val configAuthority: String?,
         val withdrawAuthority: String?,
+        val olderEpoch: Long = 0,
+        val newerEpoch: Long = 0,
+        val olderMaximumFee: BigInteger? = null,
+        val newerMaximumFee: BigInteger? = null,
     ) : TokenExtension()
 
     data class PermanentDelegate(val delegate: String?) : TokenExtension()
@@ -28,6 +32,16 @@ internal sealed class TokenExtension {
     data class TransferHook(val authority: String?, val programId: String?) : TokenExtension()
 
     data class DefaultAccountState(val accountState: String) : TokenExtension()
+
+    data object NonTransferable : TokenExtension()
+
+    data class Pausable(val authority: String?) : TokenExtension()
+
+    data class MintCloseAuthority(val closeAuthority: String?) : TokenExtension()
+
+    data class ScaledUiAmount(val authority: String?, val multiplier: String?) : TokenExtension()
+
+    data class Confidential(val name: String) : TokenExtension()
 
     data class Other(val name: String) : TokenExtension()
 }
@@ -50,6 +64,8 @@ internal data class SupplyFacts(
 internal data class HolderAccount(
     val address: String,
     val amountRaw: BigInteger,
+    val tokenOwner: String? = null,
+    val excluded: Boolean = false,
 )
 
 internal data class ChainSnapshot(
@@ -57,6 +73,9 @@ internal data class ChainSnapshot(
     val supply: SupplyFacts?,
     val holders: List<HolderAccount>,
     val holdersUnavailable: Boolean,
+    val holdersRefused: Boolean = false,
+    val ownersResolved: Boolean = true,
+    val currentEpoch: Long? = null,
 )
 
 @Serializable
@@ -94,10 +113,13 @@ internal data class MarketSnapshot(
     val links: List<String> = emptyList(),
     val tickerCount: Int = 0,
     val solanaMint: String? = null,
+    val categories: List<String> = emptyList(),
+    val stablecoin: Boolean = false,
 )
 
 internal sealed class MarketLookup {
     data class Listed(val snapshot: MarketSnapshot) : MarketLookup()
+    data class Mismatch(val listedMint: String?) : MarketLookup()
     data object NotListed : MarketLookup()
     data class Unavailable(val reason: String) : MarketLookup()
 }
@@ -147,7 +169,35 @@ internal interface RpcApi {
     suspend fun accountInfo(mint: String): String
     suspend fun tokenSupply(mint: String): String
     suspend fun largestAccounts(mint: String): String
+    suspend fun multipleAccounts(addresses: List<String>): String
+    suspend fun epochInfo(): String
 }
+
+internal class RpcException(
+    message: String,
+    val refused: Boolean = false,
+    val retryable: Boolean = false,
+) : Exception(message)
+
+internal const val MARKET_PROXY_UNREACHABLE =
+    "The market proxy could not be reached. Check the proxy URL in Settings."
+
+internal const val RPC_UNREACHABLE =
+    "The Solana RPC could not be reached. Check the endpoint in Settings."
+
+internal fun publicFailureMessage(raw: String?, fallback: String): String {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return fallback
+    val leaked = text.contains("://") ||
+        text.contains("Exception") ||
+        text.contains("Unable to resolve") ||
+        text.contains(".invalid") ||
+        HOST.matches(text)
+    if (leaked) return fallback
+    return text.take(180)
+}
+
+private val HOST = Regex(""".*\b[\w.-]+\.(dev|com|net|io|app)\b.*""")
 
 internal interface MintLookup {
     suspend fun lookup(mint: String): MarketLookup
