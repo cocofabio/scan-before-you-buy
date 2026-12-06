@@ -71,7 +71,7 @@ android {
         buildConfigField(
             "String",
             "MWA_ICON_URI",
-            "\"https://cocofabio.github.io/scan-before-you-buy/icon.png\"",
+            "\"icon.png\"",
         )
     }
 

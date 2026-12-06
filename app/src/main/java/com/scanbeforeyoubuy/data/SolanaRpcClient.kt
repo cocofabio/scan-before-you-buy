@@ -61,6 +61,7 @@ internal class SolanaRpcClient(
             .post(payload.toRequestBody(JSON))
             .build()
         val response = http.newCall(request).awaitBody()
+        if (response.truncated) throw RpcException("The response was too large.")
         return when (response.code) {
             429 -> throw RpcException(
                 "The RPC refused this request.",

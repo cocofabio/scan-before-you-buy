@@ -3,6 +3,7 @@ package com.scanbeforeyoubuy.domain
 import com.scanbeforeyoubuy.fixture
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -138,6 +139,100 @@ class TokenScannerTest {
         assertEquals(Verdict.Yellow, report.verdict)
         assertEquals("unavailable", report.marketState)
         assertTrue(report.findings.single { it.id == "market_listing" }.detail.contains("proxy down"))
+    }
+
+    @Test
+    fun retriesAnOverloadedHolderIndexThenCachesIt() = runBlocking {
+        var calls = 0
+        val sleeps = mutableListOf<Long>()
+        var clock = 10_000L
+        val scanner = TokenScanner(
+            rpc = countingHolders(
+                onLargest = {
+                    calls += 1
+                    if (calls <= 2) {
+                        """{"jsonrpc":"2.0","error":{"code":-32005,"message":"account index service overloaded, please try again"},"id":1}"""
+                    } else {
+                        fixture("fixtures/holders_dispersed.json")
+                    }
+                },
+            ),
+            market = lookup { MarketLookup.NotListed },
+            sleep = { sleeps += it },
+            nowMs = { clock },
+        )
+        val first = scanner.scan(usdc) as ScanOutcome.Report
+        assertEquals(listOf(400L, 1_200L), sleeps)
+        assertEquals(3, calls)
+        assertFalse(first.report.findings.single { it.id == "holder_concentration" }.detail.contains("could not be loaded"))
+        clock += 30_000
+        scanner.scan(usdc)
+        assertEquals(3, calls)
+        clock += 31_000
+        scanner.scan(usdc)
+        assertEquals(4, calls)
+    }
+
+    @Test
+    fun retriesHttp502OnHoldersOnceBeforeSucceeding() = runBlocking {
+        var calls = 0
+        val sleeps = mutableListOf<Long>()
+        val scanner = TokenScanner(
+            rpc = countingHolders(
+                onLargest = {
+                    calls += 1
+                    if (calls == 1) throw RpcException("The RPC returned HTTP 502.")
+                    fixture("fixtures/holders_dispersed.json")
+                },
+            ),
+            market = lookup { MarketLookup.NotListed },
+            sleep = { sleeps += it },
+        )
+        scanner.scan(usdc)
+        assertEquals(2, calls)
+        assertEquals(listOf(400L), sleeps)
+    }
+
+    @Test
+    fun tooManyAccountsIsReportedAsInfoAndNotRetried() = runBlocking {
+        var calls = 0
+        val sleeps = mutableListOf<Long>()
+        val scanner = TokenScanner(
+            rpc = countingHolders(
+                onLargest = {
+                    calls += 1
+                    """{"jsonrpc":"2.0","error":{"code":-32602,"message":"Too many accounts requested"},"id":1}"""
+                },
+            ),
+            market = lookup {
+                MarketLookup.Listed(
+                    (parseMarketCoin(fixture("fixtures/coingecko_listed.json")) as ParseResult.Ok).value,
+                )
+            },
+            sleep = { sleeps += it },
+        )
+        val report = (scanner.scan(usdc) as ScanOutcome.Report).report
+        assertEquals(1, calls)
+        assertTrue(sleeps.isEmpty())
+        val finding = report.findings.single { it.id == "holder_concentration" }
+        assertEquals(Severity.Info, finding.severity)
+        assertEquals("Too many holders to rank with this RPC.", finding.detail)
+        assertEquals(Verdict.Green, report.verdict)
+    }
+
+    private fun countingHolders(onLargest: suspend () -> String): RpcApi {
+        return object : RpcApi {
+            override suspend fun accountInfo(mint: String) = fixture("fixtures/mint_revoked.json")
+            override suspend fun tokenSupply(mint: String) = fixture("fixtures/supply_revoked.json")
+            override suspend fun largestAccounts(mint: String) = onLargest()
+            override suspend fun epochInfo() = """{"jsonrpc":"2.0","result":{"epoch":800},"id":1}"""
+            override suspend fun multipleAccounts(addresses: List<String>): String {
+                val rows = addresses.joinToString(",") {
+                    """{"data":{"parsed":{"info":{"owner":"$WALLET"},"type":"account"}}}"""
+                }
+                return """{"jsonrpc":"2.0","result":{"value":[$rows]},"id":1}"""
+            }
+        }
     }
 
     private fun lookup(block: suspend (String) -> MarketLookup): MintLookup {

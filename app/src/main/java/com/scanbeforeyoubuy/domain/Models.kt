@@ -74,6 +74,7 @@ internal data class ChainSnapshot(
     val holders: List<HolderAccount>,
     val holdersUnavailable: Boolean,
     val holdersRefused: Boolean = false,
+    val holdersTooMany: Boolean = false,
     val ownersResolved: Boolean = true,
     val currentEpoch: Long? = null,
 )

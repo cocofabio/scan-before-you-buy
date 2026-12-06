@@ -1,6 +1,9 @@
 package com.scanbeforeyoubuy.domain
 
+import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.MathContext
+import java.math.RoundingMode
 import java.net.URI
 import java.util.Locale
 import kotlin.math.abs
@@ -24,7 +27,12 @@ internal fun formatUsd(value: Double): String {
         magnitude >= 1_000_000 -> String.format(Locale.US, "%.2fM", magnitude / 1_000_000)
         magnitude >= 10_000 -> String.format(Locale.US, "%.1fK", magnitude / 1_000)
         magnitude >= 1 -> String.format(Locale.US, "%,.2f", magnitude)
-        else -> String.format(Locale.US, "%.4f", magnitude)
+        magnitude >= 0.01 -> String.format(Locale.US, "%.4f", magnitude)
+        magnitude == 0.0 -> "0"
+        else -> BigDecimal.valueOf(magnitude)
+            .round(MathContext(4, RoundingMode.HALF_UP))
+            .stripTrailingZeros()
+            .toPlainString()
     }
     return (if (negative) "-$" else "$") + body
 }

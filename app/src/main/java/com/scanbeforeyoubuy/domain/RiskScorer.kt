@@ -375,6 +375,18 @@ private fun supplyFinding(mint: MintFacts, supply: SupplyFacts?, supplyUi: Strin
 private data class Concentration(val finding: Finding, val note: Finding?, val bps: Int?)
 
 private fun concentrationFinding(supplyRaw: BigInteger, chain: ChainSnapshot): Concentration {
+    if (chain.holdersTooMany) {
+        return Concentration(
+            Finding(
+                id = "holder_concentration",
+                title = "Holder concentration",
+                severity = Severity.Info,
+                detail = "Too many holders to rank with this RPC.",
+            ),
+            null,
+            null,
+        )
+    }
     if (chain.holdersRefused) {
         return Concentration(
             Finding(
@@ -485,7 +497,7 @@ private fun exclusionNote(excluded: List<HolderAccount>, supplyRaw: BigInteger):
 }
 
 private fun concentrationShare(supplyRaw: BigInteger, chain: ChainSnapshot): Int? {
-    if (chain.holdersUnavailable || chain.holdersRefused || supplyRaw.signum() <= 0) return null
+    if (chain.holdersUnavailable || chain.holdersRefused || chain.holdersTooMany || supplyRaw.signum() <= 0) return null
     val top = chain.holders.sortedByDescending { it.amountRaw }.take(10)
     val counted = if (chain.ownersResolved) top.filter { !it.excluded } else top
     if (counted.isEmpty()) return 0
