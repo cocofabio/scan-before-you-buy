@@ -1,0 +1,7 @@
+# Copy to proxy/.dev.vars for `npx wrangler dev`.
+# proxy/.dev.vars is gitignored. These values are dummies, not a real key or RPC.
+# Production uses:
+#   npx wrangler secret put COINGECKO_API_KEY
+#   npx wrangler secret put SOLANA_RPC_URL
+COINGECKO_API_KEY=dummy-coingecko-key
+SOLANA_RPC_URL=https://rpc.example.invalid
