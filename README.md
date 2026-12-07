@@ -20,6 +20,8 @@ It does not submit transactions, does not ask for a transaction signature, and d
 
 ![Sign in with a wallet](docs/screenshots/signin.png)
 
+![Signed-in scan labeled Scanned by](docs/screenshots/scanned_by.png)
+
 ## How Coingecko API is used
 
 Search, coin detail, and market data all go through the Cloudflare Worker in `/proxy`. The app never calls CoinGecko itself.
