@@ -36,7 +36,9 @@ import com.scanbeforeyoubuy.domain.Severity
 import com.scanbeforeyoubuy.domain.Verdict
 import com.scanbeforeyoubuy.domain.httpsOrNull
 import com.scanbeforeyoubuy.domain.shortenAddress
+import com.scanbeforeyoubuy.domain.showsCoinGeckoMarketData
 import com.scanbeforeyoubuy.ui.AdviceFooter
+import com.scanbeforeyoubuy.ui.CoinGeckoCredit
 import com.scanbeforeyoubuy.ui.Eyebrow
 import com.scanbeforeyoubuy.ui.KeyValue
 import com.scanbeforeyoubuy.ui.MonoText
@@ -133,6 +135,9 @@ private fun ReportBody(report: RiskReport, walletAddress: String?) {
                 if (share % 100 == 0) "${share / 100}%" else String.format(java.util.Locale.US, "%.1f%%", share / 100.0)
             } ?: "Unknown",
         )
+    }
+    if (showsCoinGeckoMarketData(report)) {
+        CoinGeckoCredit()
     }
     Text("Findings", style = MaterialTheme.typography.titleMedium)
     report.findings.forEach { finding ->

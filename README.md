@@ -1,19 +1,53 @@
 # Scan Before You Buy
 
-Scan Before You Buy is a read-only Solana token check for Android, aimed at the Solana Seeker. Paste a mint, scan a QR code, or pick a coin from CoinGecko. The app reads the mint from an RPC endpoint and market data from a small proxy, then shows a green, yellow, or red report in plain English.
+Scan Before You Buy is a native Kotlin and Jetpack Compose app for Android, aimed at the Solana Seeker. It was not generated from a template. Paste a mint, scan a QR code, or pick a coin from CoinGecko. The app reads the mint and market data through a small proxy, then shows a green, yellow, or red report in plain English.
 
 It does not submit transactions, does not ask for a transaction signature, and does not hold or move funds. An optional Mobile Wallet Adapter sign-in only proves a wallet address so the phone can label scans "Scanned by …". History stays on the device.
 
+## Download APK
+
+[Download APK](https://github.com/cocofabio/scan-before-you-buy/releases/tag/v1.0.0)
+
 **Not financial advice.** A green result is not a recommendation to buy. The checks are a snapshot of public data. They do not cover liquidity locks, fake metadata, off-chain promises, or whether a price is fair.
 
+## Screenshots
+
+![Home](docs/screenshots/home.png)
+
+![BONK, yellow report](docs/screenshots/bonk_yellow.png)
+
+![PYUSD, red report](docs/screenshots/pyusd_red.png)
+
+![Sign in with a wallet](docs/screenshots/signin.png)
+
+## How Coingecko API is used
+
+Search, coin detail, and market data all go through the Cloudflare Worker in `/proxy`. The app never calls CoinGecko itself.
+
+- Search: `GET /v1/search?query=`, forwarded to CoinGecko `/search`.
+- Coin detail and market data for a mint: `GET /v1/solana/{mint}`, forwarded to `/coins/solana/contract/{mint}` (price, market cap, 24h volume, tickers, genesis date).
+- Mint matching: choosing a search result calls `GET /v1/coins/{id}`, forwarded to `/coins/{id}`. The app reads `platforms.solana` (or `detail_platforms.solana.contract_address` when that field is missing) and continues only when it is a Solana mint.
+
+`COINGECKO_API_KEY` is a Worker secret. It is not in the APK, not in this repo, and not in `local.properties`. The app only knows the proxy base URL.
+
+## How Solana Mobile is used
+
+The Android client uses Mobile Wallet Adapter `clientlib-ktx` 2.1.1 (`com.solanamobile:mobile-wallet-adapter-clientlib-ktx`). It is used only for optional Sign-In With Solana, which labels scans with the wallet address. The app never requests a transaction signature, never builds a transaction, and never sends one.
+
+On-chain reads go through the proxy's allowlisted RPC methods when a proxy URL is set and Settings has no separate RPC override: `getAccountInfo`, `getMultipleAccounts`, `getTokenSupply`, `getTokenLargestAccounts`, and `getEpochInfo`. `SOLANA_RPC_URL` stays a Worker secret and is not returned to the app.
+
 ## What it checks
+
+- Mint authority and freeze authority
+- Token-2022 extensions: transfer fee, permanent delegate, transfer hook, default state, non-transferable, pausable, and mint close
+- Top-10 holder concentration, with pool, vault, and burn accounts excluded
 
 On-chain, via JSON-RPC (`getAccountInfo` with `jsonParsed`, `getTokenSupply`, `getTokenLargestAccounts`):
 
 - Mint authority still set
 - Freeze authority still set
-- Token-2022 transfer fee, permanent delegate, transfer hook, and default frozen state
-- Share of supply held by the 10 largest accounts
+- Token-2022 transfer fee, permanent delegate, transfer hook, default frozen state, non-transferable, pausable, and mint close
+- Share of supply held by the 10 largest accounts, after pool, vault, and burn accounts that can be identified are left out
 - Decimals and supply
 
 From CoinGecko, only through the proxy in `/proxy`:
@@ -34,7 +68,7 @@ The RPC endpoint is configurable. It defaults to `https://api.mainnet-beta.solan
 | Yellow | No high-risk finding, but something is uncomfortable or missing. Examples: freeze authority still set, transfer fee under 10% or a fee that can be turned on later, transfer hook program set, top 10 hold 40% or more, mint not listed, market data unavailable, 24h volume under $5,000, market cap under $25,000, genesis date under 30 days. |
 | Green | None of the above. Info rows (price, a normal supply, an unknown genesis date) do not change the color. |
 
-A classic SPL mint with no Token-2022 extensions gets one "token program" row instead of four empty extension rows. Pools and program accounts count as holders, so concentration is a hint, not a list of people. USDC on mainnet is red on purpose: its mint authority is still set, so the check is about control, not reputation.
+A classic SPL mint with no Token-2022 extensions gets one "token program" row instead of four empty extension rows. When owner accounts can be resolved, pool, vault, and burn accounts are left out of the top-10 share. Concentration is still a hint, not a list of people. USDC on mainnet is red on purpose: its mint authority is still set, so the check is about control, not reputation.
 
 ## Architecture
 
@@ -55,10 +89,11 @@ The risk score and the JSON parsers are plain Kotlin. Unit tests load recorded f
 - `GET /v1/search?query=`
 - `GET /v1/coins/:id`
 - `GET /v1/solana/:mint`
+- `POST /v1/rpc` for the allowlisted Solana reads
 
-Coin ids must match `^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$`. Mints must be 32-byte base58. The upstream host must be `api.coingecko.com` or `pro-api.coingecko.com`. Redirects are not followed. Each IP gets 30 requests a minute, counted in the Worker isolate (a basic burst limit, not a global quota). CORS allows GET and OPTIONS from any origin so the route can be tried from a browser. The app itself is native and does not depend on CORS.
+Coin ids must match `^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$`. Mints must be 32-byte base58. The upstream host must be `api.coingecko.com` or `pro-api.coingecko.com`. Redirects are not followed. Each IP gets 30 requests a minute through the Cloudflare rate limiting binding. Requests without `CF-Connecting-IP` are rejected. CORS allows GET, POST, and OPTIONS from any origin so the route can be tried from a browser. The app itself is native and does not depend on CORS.
 
-## Build
+## Build from source
 
 Requirements: JDK 17 or 21, Android SDK platform 36 (the app still targets 35), build-tools 35.
 
@@ -66,8 +101,11 @@ Requirements: JDK 17 or 21, Android SDK platform 36 (the app still targets 35), 
 cp local.properties.example local.properties
 # set sdk.dir, and optionally:
 # proxy.base.url=https://<worker>.workers.dev
+# Or export PROXY_BASE_URL (see .env.example). Gradle does not load .env itself.
 ./gradlew assembleDebug test
 ```
+
+For a local Worker, copy `proxy/.dev.vars.example` to `proxy/.dev.vars` and replace the dummy `COINGECKO_API_KEY` and `SOLANA_RPC_URL`. Do not commit `.dev.vars`.
 
 `PROXY_BASE_URL` is used when `proxy.base.url` is absent. If neither is set, the APK ships with `https://proxy.example.invalid` and market rows say the proxy could not be checked. The URL can also be changed in Settings after install.
 

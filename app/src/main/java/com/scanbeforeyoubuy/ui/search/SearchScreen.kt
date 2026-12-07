@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.scanbeforeyoubuy.domain.SearchHit
+import com.scanbeforeyoubuy.ui.CoinGeckoCredit
 import com.scanbeforeyoubuy.ui.SurfaceCard
 import com.scanbeforeyoubuy.ui.theme.Muted
 import com.scanbeforeyoubuy.ui.theme.Phosphor
@@ -49,6 +50,7 @@ internal fun SearchScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = Muted,
             )
+            CoinGeckoCredit()
             OutlinedTextField(
                 value = viewModel.query,
                 onValueChange = viewModel::onQueryChange,
