@@ -6,7 +6,7 @@ It does not submit transactions, does not ask for a transaction signature, and d
 
 ## Download APK
 
-[Download APK](https://github.com/cocofabio/scan-before-you-buy/releases/tag/v1.0.0)
+[Download APK](https://github.com/cocofabio/scan-before-you-buy/releases/tag/v1.0.1)
 
 **Not financial advice.** A green result is not a recommendation to buy. The checks are a snapshot of public data. They do not cover liquidity locks, fake metadata, off-chain promises, or whether a price is fair.
 
